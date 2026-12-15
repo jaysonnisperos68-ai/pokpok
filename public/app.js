@@ -1,0 +1,150 @@
+const socket = io();
+const username = (prompt("Ilagay ang pangalan mo sa chat:") || "User_" + Math.floor(Math.random() * 100)).trim();
+document.getElementById('myNameTag').textContent = username;
+
+let activeTarget = 'global';
+const localStore = { global: [] };
+
+const chatForm = document.getElementById('chatForm');
+const messageInput = document.getElementById('messageInput');
+const messagesArea = document.getElementById('messagesArea');
+const onlineUsersList = document.getElementById('onlineUsersList');
+
+// Kusang magre-register tuwing nakakonekta o nag-reconnect ang phone
+socket.on('connect', () => {
+  socket.emit('register', username);
+});
+
+function getRoomId(u1, u2) {
+  return [u1, u2].sort().join('__');
+}
+
+function getInitials(name) {
+  return name.slice(0, 2).toUpperCase();
+}
+
+function renderMessageBubble(msg) {
+  const isMe = msg.from === username;
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-wrap ' + (isMe ? 'sent' : 'received');
+
+  const nameLabel = document.createElement('div');
+  nameLabel.className = 'sender-name';
+  nameLabel.textContent = (isMe ? 'You' : msg.from) + ' · ' + msg.time;
+
+  const bubble = document.createElement('div');
+  bubble.className = 'msg';
+  bubble.textContent = msg.text;
+
+  wrap.appendChild(nameLabel);
+  wrap.appendChild(bubble);
+  messagesArea.appendChild(wrap);
+  messagesArea.scrollTop = messagesArea.scrollHeight;
+}
+
+function renderActiveRoom() {
+  messagesArea.innerHTML = '';
+  const roomKey = activeTarget === 'global' ? 'global' : getRoomId(username, activeTarget);
+  const list = localStore[roomKey] || [];
+  list.forEach(renderMessageBubble);
+}
+
+function openChat(target, displayName, initials, color) {
+  activeTarget = target;
+  document.body.classList.add('mobile-chat-open');
+
+  document.querySelectorAll('.chat-item').forEach(el => el.classList.remove('active'));
+  const itemEl = document.getElementById('item-' + target);
+  if (itemEl) itemEl.classList.add('active');
+
+  const badgeEl = document.getElementById('badge-' + target);
+  if (badgeEl) badgeEl.style.display = 'none';
+
+  document.getElementById('headerName').textContent = displayName;
+  document.getElementById('headerStatus').textContent = target === 'global' ? '● Public Room' : '● Private Chat';
+  document.getElementById('infoName').textContent = displayName;
+  document.getElementById('infoDesc').textContent = target === 'global'
+    ? 'Lahat ng online ay kasali sa room na ito.'
+    : 'Private 1-on-1 conversation kay ' + displayName + '.';
+
+  const hAvatar = document.getElementById('headerAvatar');
+  const iAvatar = document.getElementById('infoAvatar');
+  hAvatar.textContent = initials;
+  iAvatar.textContent = initials;
+  hAvatar.style.background = color;
+  iAvatar.style.background = color;
+
+  if (target !== 'global') {
+    socket.emit('get private history', target);
+  }
+  renderActiveRoom();
+}
+
+socket.on('users update', (usersList) => {
+  const others = usersList.filter(u => u.name && u.name !== username);
+  onlineUsersList.innerHTML = '';
+
+  if (others.length === 0) {
+    onlineUsersList.innerHTML = '<p style="font-size:13px; color:#65676b; padding:10px 16px;">Wala pang ibang users...</p>';
+    return;
+  }
+
+  others.forEach(({ name, online }) => {
+    const div = document.createElement('div');
+    div.className = 'chat-item' + (activeTarget === name ? ' active' : '');
+    div.id = 'item-' + name;
+    div.onclick = () => openChat(name, name, getInitials(name), '#31a24c');
+
+    const dotColor = online ? '#31a24c' : '#9ca3af';
+    const statusText = online ? 'Online · Tap to chat' : 'Offline · Tap to message';
+
+    div.innerHTML = `
+      <div class="avatar-wrap">
+        <div class="avatar" style="background:#31a24c;">${getInitials(name)}</div>
+        <div class="online-dot" style="background:${dotColor};"></div>
+      </div>
+      <div class="chat-meta">
+        <h4>${name}</h4>
+        <p id="preview-${name}">${statusText}</p>
+      </div>
+      <span class="unread-badge" id="badge-${name}">New</span>
+    `;
+    onlineUsersList.appendChild(div);
+  });
+});
+
+socket.on('room history', ({ room, messages }) => {
+  localStore[room] = messages;
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(username, activeTarget);
+  if (room === currentRoom) {
+    renderActiveRoom();
+  }
+});
+
+socket.on('chat message', ({ room, message }) => {
+  if (!localStore[room]) localStore[room] = [];
+  localStore[room].push(message);
+
+  const targetKey = room === 'global' ? 'global' : (message.from === username ? message.to : message.from);
+  const previewEl = document.getElementById('preview-' + targetKey);
+  if (previewEl) {
+    previewEl.textContent = (message.from === username ? 'You: ' : '') + message.text;
+  }
+
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(username, activeTarget);
+  if (room === currentRoom) {
+    renderMessageBubble(message);
+  } else {
+    const badgeEl = document.getElementById('badge-' + targetKey);
+    if (badgeEl) badgeEl.style.display = 'inline-block';
+  }
+});
+
+chatForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = messageInput.value.trim();
+  if (!text) return;
+
+  socket.emit('chat message', { to: activeTarget, text: text });
+  messageInput.value = '';
+});
