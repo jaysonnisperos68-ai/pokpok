@@ -34,14 +34,15 @@ const MONGO_URI = process.env.MONGO_URI || '';
 let dbConnected = false;
 
 if (MONGO_URI) {
-  mongoose.connect(MONGO_URI)
+  mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 })
     .then(() => {
       dbConnected = true;
       console.log('Connected to MongoDB Atlas!');
     })
-    .catch((err) => console.error('MongoDB connection error:', err.message));
-} else {
-  console.log('No MONGO_URI found. Running in temporary memory mode.');
+    .catch((err) => {
+      dbConnected = false;
+      console.error('MongoDB connection error:', err.message);
+    });
 }
 
 const memUsers = new Set();
@@ -57,8 +58,12 @@ async function broadcastUsers() {
   let allNames = Array.from(memUsers);
 
   if (dbConnected) {
-    const dbUsers = await UserModel.find({}).lean();
-    allNames = dbUsers.map(u => u.name);
+    try {
+      const dbUsers = await UserModel.find({}).lean();
+      allNames = dbUsers.map(u => u.name);
+    } catch (e) {
+      console.error('DB read users error:', e.message);
+    }
   }
 
   const list = allNames.map((name) => ({
@@ -75,17 +80,22 @@ io.on('connection', (socket) => {
 
     onlineSockets[socket.id] = cleanName;
     socket.username = cleanName;
+    memUsers.add(cleanName);
 
     if (dbConnected) {
-      await UserModel.updateOne(
-        { nameLower: cleanName.toLowerCase() },
-        { $setOnInsert: { name: cleanName, nameLower: cleanName.toLowerCase() } },
-        { upsert: true }
-      );
-      const globalMsgs = await MessageModel.find({ room: 'global' }).sort({ createdAt: 1 }).limit(100).lean();
-      socket.emit('room history', { room: 'global', messages: globalMsgs });
+      try {
+        await UserModel.updateOne(
+          { nameLower: cleanName.toLowerCase() },
+          { $setOnInsert: { name: cleanName, nameLower: cleanName.toLowerCase() } },
+          { upsert: true }
+        );
+        const globalMsgs = await MessageModel.find({ room: 'global' }).sort({ createdAt: 1 }).limit(100).lean();
+        socket.emit('room history', { room: 'global', messages: globalMsgs });
+      } catch (e) {
+        console.error('DB register error:', e.message);
+        socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
+      }
     } else {
-      memUsers.add(cleanName);
       socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
     }
 
@@ -108,13 +118,7 @@ io.on('connection', (socket) => {
       })
     };
 
-    if (dbConnected) {
-      await MessageModel.create(msgData);
-    } else {
-      if (!memHistory[roomId]) memHistory[roomId] = new Array();
-      memHistory[roomId].push(msgData);
-    }
-
+    // 1. Ipadala AGAD ang message sa screen para hindi ma-delay o ma-block
     if (to === 'global') {
       io.emit('chat message', { room: 'global', message: msgData });
     } else {
@@ -124,6 +128,14 @@ io.on('connection', (socket) => {
         }
       }
     }
+
+    // 2. I-save sa memory at MongoDB sa background
+    if (!memHistory[roomId]) memHistory[roomId] = new Array();
+    memHistory[roomId].push(msgData);
+
+    if (dbConnected) {
+      MessageModel.create(msgData).catch((e) => console.error('DB save msg error:', e.message));
+    }
   });
 
   socket.on('get private history', async (otherUser) => {
@@ -131,11 +143,15 @@ io.on('connection', (socket) => {
     const roomId = getRoomId(socket.username, otherUser);
 
     if (dbConnected) {
-      const msgs = await MessageModel.find({ room: roomId }).sort({ createdAt: 1 }).limit(100).lean();
-      socket.emit('room history', { room: roomId, messages: msgs });
-    } else {
-      socket.emit('room history', { room: roomId, messages: memHistory[roomId] || new Array() });
+      try {
+        const msgs = await MessageModel.find({ room: roomId }).sort({ createdAt: 1 }).limit(100).lean();
+        socket.emit('room history', { room: roomId, messages: msgs });
+        return;
+      } catch (e) {
+        console.error('DB history error:', e.message);
+      }
     }
+    socket.emit('room history', { room: roomId, messages: memHistory[roomId] || new Array() });
   });
 
   socket.on('disconnect', () => {
