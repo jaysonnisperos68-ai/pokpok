@@ -92,7 +92,6 @@ io.on('connection', (socket) => {
         const globalMsgs = await MessageModel.find({ room: 'global' }).sort({ createdAt: 1 }).limit(100).lean();
         socket.emit('room history', { room: 'global', messages: globalMsgs });
       } catch (e) {
-        console.error('DB register error:', e.message);
         socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
       }
     } else {
@@ -100,6 +99,20 @@ io.on('connection', (socket) => {
     }
 
     broadcastUsers();
+  });
+
+  socket.on('typing', ({ to, isTyping }) => {
+    if (!socket.username) return;
+    if (to === 'global') {
+      socket.broadcast.emit('typing', { room: 'global', from: socket.username, isTyping });
+    } else {
+      const roomId = getRoomId(socket.username, to);
+      for (const [id, name] of Object.entries(onlineSockets)) {
+        if (name.toLowerCase() === to.toLowerCase()) {
+          io.to(id).emit('typing', { room: roomId, from: socket.username, isTyping });
+        }
+      }
+    }
   });
 
   socket.on('chat message', async ({ to, text }) => {
@@ -118,7 +131,6 @@ io.on('connection', (socket) => {
       })
     };
 
-    // 1. Ipadala AGAD ang message sa screen para hindi ma-delay o ma-block
     if (to === 'global') {
       io.emit('chat message', { room: 'global', message: msgData });
     } else {
@@ -129,7 +141,6 @@ io.on('connection', (socket) => {
       }
     }
 
-    // 2. I-save sa memory at MongoDB sa background
     if (!memHistory[roomId]) memHistory[roomId] = new Array();
     memHistory[roomId].push(msgData);
 

@@ -4,11 +4,22 @@ document.getElementById('myNameTag').textContent = username;
 
 let activeTarget = 'global';
 const localStore = { global: [] };
+let typingTimeout = null;
 
 const chatForm = document.getElementById('chatForm');
 const messageInput = document.getElementById('messageInput');
 const messagesArea = document.getElementById('messagesArea');
 const onlineUsersList = document.getElementById('onlineUsersList');
+const typingIndicator = document.getElementById('typingIndicator');
+
+if (localStorage.getItem('darkMode') === 'true') {
+  document.body.classList.add('dark-mode');
+}
+
+function toggleDarkMode() {
+  const isDark = document.body.classList.toggle('dark-mode');
+  localStorage.setItem('darkMode', isDark);
+}
 
 socket.on('connect', () => {
   socket.emit('register', username);
@@ -43,6 +54,7 @@ function renderMessageBubble(msg) {
 
 function renderActiveRoom() {
   messagesArea.innerHTML = '';
+  typingIndicator.textContent = '';
   const roomKey = activeTarget === 'global' ? 'global' : getRoomId(username, activeTarget);
   const list = localStore[roomKey] || [];
   list.forEach(renderMessageBubble);
@@ -84,7 +96,7 @@ socket.on('users update', (usersList) => {
   onlineUsersList.innerHTML = '';
 
   if (others.length === 0) {
-    onlineUsersList.innerHTML = '<p style="font-size:13px; color:#65676b; padding:10px 16px;">Wala pang ibang users...</p>';
+    onlineUsersList.innerHTML = '<p style="font-size:13px; color:var(--text-sub); padding:10px 16px;">Wala pang ibang users...</p>';
     return;
   }
 
@@ -120,6 +132,13 @@ socket.on('room history', ({ room, messages }) => {
   }
 });
 
+socket.on('typing', ({ room, from, isTyping }) => {
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(username, activeTarget);
+  if (room === currentRoom) {
+    typingIndicator.textContent = isTyping ? `${from} is typing...` : '';
+  }
+});
+
 socket.on('chat message', ({ room, message }) => {
   if (!localStore[room]) localStore[room] = [];
   localStore[room].push(message);
@@ -133,6 +152,7 @@ socket.on('chat message', ({ room, message }) => {
 
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(username, activeTarget);
   if (room === currentRoom) {
+    typingIndicator.textContent = '';
     renderMessageBubble(message);
   } else {
     const badgeEl = document.getElementById('badge-' + targetKey);
@@ -140,11 +160,21 @@ socket.on('chat message', ({ room, message }) => {
   }
 });
 
+messageInput.addEventListener('input', () => {
+  socket.emit('typing', { to: activeTarget, isTyping: true });
+  clearTimeout(typingTimeout);
+  typingTimeout = setTimeout(() => {
+    socket.emit('typing', { to: activeTarget, isTyping: false });
+  }, 1500);
+});
+
 chatForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const text = messageInput.value.trim();
   if (!text) return;
 
+  clearTimeout(typingTimeout);
+  socket.emit('typing', { to: activeTarget, isTyping: false });
   socket.emit('chat message', { to: activeTarget, text: text });
   messageInput.value = '';
 });
