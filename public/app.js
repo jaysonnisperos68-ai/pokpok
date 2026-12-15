@@ -10,13 +10,12 @@ const messageInput = document.getElementById('messageInput');
 const messagesArea = document.getElementById('messagesArea');
 const onlineUsersList = document.getElementById('onlineUsersList');
 
-// Kusang magre-register tuwing nakakonekta o nag-reconnect ang phone
 socket.on('connect', () => {
   socket.emit('register', username);
 });
 
 function getRoomId(u1, u2) {
-  return [u1, u2].sort().join('__');
+  return [u1.toLowerCase(), u2.toLowerCase()].sort().join('__');
 }
 
 function getInitials(name) {
@@ -24,7 +23,7 @@ function getInitials(name) {
 }
 
 function renderMessageBubble(msg) {
-  const isMe = msg.from === username;
+  const isMe = msg.from.toLowerCase() === username.toLowerCase();
   const wrap = document.createElement('div');
   wrap.className = 'msg-wrap ' + (isMe ? 'sent' : 'received');
 
@@ -81,7 +80,7 @@ function openChat(target, displayName, initials, color) {
 }
 
 socket.on('users update', (usersList) => {
-  const others = usersList.filter(u => u.name && u.name !== username);
+  const others = usersList.filter(u => u.name && u.name.toLowerCase() !== username.toLowerCase());
   onlineUsersList.innerHTML = '';
 
   if (others.length === 0) {
@@ -91,7 +90,7 @@ socket.on('users update', (usersList) => {
 
   others.forEach(({ name, online }) => {
     const div = document.createElement('div');
-    div.className = 'chat-item' + (activeTarget === name ? ' active' : '');
+    div.className = 'chat-item' + (activeTarget.toLowerCase() === name.toLowerCase() ? ' active' : '');
     div.id = 'item-' + name;
     div.onclick = () => openChat(name, name, getInitials(name), '#31a24c');
 
@@ -125,10 +124,11 @@ socket.on('chat message', ({ room, message }) => {
   if (!localStore[room]) localStore[room] = [];
   localStore[room].push(message);
 
-  const targetKey = room === 'global' ? 'global' : (message.from === username ? message.to : message.from);
+  const isMe = message.from.toLowerCase() === username.toLowerCase();
+  const targetKey = room === 'global' ? 'global' : (isMe ? message.to : message.from);
   const previewEl = document.getElementById('preview-' + targetKey);
   if (previewEl) {
-    previewEl.textContent = (message.from === username ? 'You: ' : '') + message.text;
+    previewEl.textContent = (isMe ? 'You: ' : '') + message.text;
   }
 
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(username, activeTarget);
