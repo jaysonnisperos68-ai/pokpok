@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
-const fs = require('fs');
+const mongoose = require('mongoose');
 
 const app = express();
 const server = http.createServer(app);
@@ -13,51 +13,55 @@ const io = new Server(server, {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-const DATA_FILE = path.join(__dirname, 'chat-data.json');
+const userSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  nameLower: { type: String, required: true, unique: true }
+});
 
-function loadData() {
-  try {
-    if (fs.existsSync(DATA_FILE)) {
-      const raw = fs.readFileSync(DATA_FILE, 'utf8');
-      const parsed = JSON.parse(raw);
-      return {
-        knownUsers: new Set(parsed.knownUsers || []),
-        roomHistory: parsed.roomHistory || { global: [] }
-      };
-    }
-  } catch (err) {
-    console.error('Error loading chat data:', err);
-  }
-  return {
-    knownUsers: new Set(),
-    roomHistory: { global: [] }
-  };
+const messageSchema = new mongoose.Schema({
+  room: { type: String, required: true, index: true },
+  from: { type: String, required: true },
+  to: { type: String, required: true },
+  text: { type: String, required: true },
+  time: { type: String, required: true },
+  createdAt: { type: Date, default: Date.now }
+});
+
+const UserModel = mongoose.model('User', userSchema);
+const MessageModel = mongoose.model('Message', messageSchema);
+
+const MONGO_URI = process.env.MONGO_URI || '';
+let dbConnected = false;
+
+if (MONGO_URI) {
+  mongoose.connect(MONGO_URI)
+    .then(() => {
+      dbConnected = true;
+      console.log('Connected to MongoDB Atlas!');
+    })
+    .catch((err) => console.error('MongoDB connection error:', err.message));
+} else {
+  console.log('No MONGO_URI found. Running in temporary memory mode.');
 }
 
-const saved = loadData();
+const memUsers = new Set();
+const memHistory = { global: new Array() };
 const onlineSockets = {};
-const knownUsers = saved.knownUsers;
-const roomHistory = saved.roomHistory;
-
-function saveData() {
-  try {
-    const payload = {
-      knownUsers: Array.from(knownUsers),
-      roomHistory: roomHistory
-    };
-    fs.writeFileSync(DATA_FILE, JSON.stringify(payload, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Error saving chat data:', err);
-  }
-}
 
 function getRoomId(user1, user2) {
   return [user1.toLowerCase(), user2.toLowerCase()].sort().join('__');
 }
 
-function broadcastUsers() {
+async function broadcastUsers() {
   const activeLower = new Set(Object.values(onlineSockets).map(n => n.toLowerCase()));
-  const list = Array.from(knownUsers).map((name) => ({
+  let allNames = Array.from(memUsers);
+
+  if (dbConnected) {
+    const dbUsers = await UserModel.find({}).lean();
+    allNames = dbUsers.map(u => u.name);
+  }
+
+  const list = allNames.map((name) => ({
     name,
     online: activeLower.has(name.toLowerCase())
   }));
@@ -65,46 +69,55 @@ function broadcastUsers() {
 }
 
 io.on('connection', (socket) => {
-  socket.on('register', (username) => {
+  socket.on('register', async (username) => {
     const cleanName = (username || '').trim();
     if (!cleanName) return;
 
     onlineSockets[socket.id] = cleanName;
     socket.username = cleanName;
 
-    const alreadyExists = Array.from(knownUsers).some(
-      u => u.toLowerCase() === cleanName.toLowerCase()
-    );
-    if (!alreadyExists) {
-      knownUsers.add(cleanName);
-      saveData();
+    if (dbConnected) {
+      await UserModel.updateOne(
+        { nameLower: cleanName.toLowerCase() },
+        { $setOnInsert: { name: cleanName, nameLower: cleanName.toLowerCase() } },
+        { upsert: true }
+      );
+      const globalMsgs = await MessageModel.find({ room: 'global' }).sort({ createdAt: 1 }).limit(100).lean();
+      socket.emit('room history', { room: 'global', messages: globalMsgs });
+    } else {
+      memUsers.add(cleanName);
+      socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
     }
 
-    socket.emit('room history', { room: 'global', messages: roomHistory.global || [] });
     broadcastUsers();
   });
 
-  socket.on('chat message', ({ to, text }) => {
+  socket.on('chat message', async ({ to, text }) => {
     if (!socket.username || !text) return;
 
+    const roomId = to === 'global' ? 'global' : getRoomId(socket.username, to);
     const msgData = {
+      room: roomId,
       from: socket.username,
       to: to,
       text: text,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      time: new Date().toLocaleTimeString('en-PH', {
+        timeZone: 'Asia/Manila',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
     };
 
+    if (dbConnected) {
+      await MessageModel.create(msgData);
+    } else {
+      if (!memHistory[roomId]) memHistory[roomId] = new Array();
+      memHistory[roomId].push(msgData);
+    }
+
     if (to === 'global') {
-      if (!roomHistory.global) roomHistory.global = [];
-      roomHistory.global.push(msgData);
-      saveData();
       io.emit('chat message', { room: 'global', message: msgData });
     } else {
-      const roomId = getRoomId(socket.username, to);
-      if (!roomHistory[roomId]) roomHistory[roomId] = [];
-      roomHistory[roomId].push(msgData);
-      saveData();
-
       for (const [id, name] of Object.entries(onlineSockets)) {
         if (name.toLowerCase() === to.toLowerCase() || name.toLowerCase() === socket.username.toLowerCase()) {
           io.to(id).emit('chat message', { room: roomId, message: msgData });
@@ -113,10 +126,16 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('get private history', (otherUser) => {
+  socket.on('get private history', async (otherUser) => {
     if (!socket.username) return;
     const roomId = getRoomId(socket.username, otherUser);
-    socket.emit('room history', { room: roomId, messages: roomHistory[roomId] || [] });
+
+    if (dbConnected) {
+      const msgs = await MessageModel.find({ room: roomId }).sort({ createdAt: 1 }).limit(100).lean();
+      socket.emit('room history', { room: roomId, messages: msgs });
+    } else {
+      socket.emit('room history', { room: roomId, messages: memHistory[roomId] || new Array() });
+    }
   });
 
   socket.on('disconnect', () => {
