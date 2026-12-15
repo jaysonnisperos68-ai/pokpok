@@ -2,26 +2,29 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  pingTimeout: 60000,
-  pingInterval: 25000
+  pingTimeout: 20000,
+  pingInterval: 10000
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
 const userSchema = new mongoose.Schema({
+  email: { type: String, required: true, unique: true },
   name: { type: String, required: true },
-  nameLower: { type: String, required: true, unique: true }
+  passwordHash: { type: String, required: true }
 });
 
 const messageSchema = new mongoose.Schema({
   room: { type: String, required: true, index: true },
-  from: { type: String, required: true },
-  to: { type: String, required: true },
+  fromEmail: { type: String, required: true },
+  fromName: { type: String, required: true },
+  toEmail: { type: String, required: true },
   text: { type: String, required: true },
   time: { type: String, required: true },
   createdAt: { type: Date, default: Date.now }
@@ -45,84 +48,162 @@ if (MONGO_URI) {
     });
 }
 
-const memUsers = new Set();
+const memUsers = new Map();
 const memHistory = { global: new Array() };
 const onlineSockets = {};
 
-function getRoomId(user1, user2) {
-  return [user1.toLowerCase(), user2.toLowerCase()].sort().join('__');
+function hashPassword(pw) {
+  return crypto.createHash('sha256').update(pw).digest('hex');
+}
+
+function getRoomId(email1, email2) {
+  return [email1.toLowerCase(), email2.toLowerCase()].sort().join('__');
+}
+
+function isEmailAlreadyLoggedIn(email, currentSocketId) {
+  const target = email.toLowerCase();
+  for (const [id, u] of Object.entries(onlineSockets)) {
+    if (id !== currentSocketId && u.email.toLowerCase() === target) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function broadcastUsers() {
-  const activeLower = new Set(Object.values(onlineSockets).map(n => n.toLowerCase()));
-  let allNames = Array.from(memUsers);
+  const activeEmails = new Set(Object.values(onlineSockets).map(u => u.email.toLowerCase()));
+  let allUsers = Array.from(memUsers.values());
 
   if (dbConnected) {
     try {
       const dbUsers = await UserModel.find({}).lean();
-      allNames = dbUsers.map(u => u.name);
+      allUsers = dbUsers.map(u => ({ email: u.email, name: u.name }));
     } catch (e) {
       console.error('DB read users error:', e.message);
     }
   }
 
-  const list = allNames.map((name) => ({
-    name,
-    online: activeLower.has(name.toLowerCase())
-  }));
+  const seen = new Set();
+  const list = new Array();
+  for (const u of allUsers) {
+    if (!u.email) continue;
+    const key = u.email.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push({
+        id: key,
+        name: u.name,
+        online: activeEmails.has(key)
+      });
+    }
+  }
   io.emit('users update', list);
 }
 
 io.on('connection', (socket) => {
-  socket.on('register', async (username) => {
-    const cleanName = (username || '').trim();
-    if (!cleanName) return;
+  socket.on('auth', async ({ mode, email, password, name }) => {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanPass = (password || '').trim();
+    const cleanName = (name || '').trim();
 
-    onlineSockets[socket.id] = cleanName;
-    socket.username = cleanName;
-    memUsers.add(cleanName);
+    if (!cleanEmail || !cleanPass) {
+      return socket.emit('auth result', { ok: false, error: 'Ilagay ang email at password.' });
+    }
+
+    // I-block kung kasalukuyang naka-log in na ang email sa ibang device/tab
+    if (isEmailAlreadyLoggedIn(cleanEmail, socket.id)) {
+      return socket.emit('auth result', {
+        ok: false,
+        error: 'Naka-log in na ang account na ito sa ibang device. Mag-log out muna doon.'
+      });
+    }
+
+    const pwHash = hashPassword(cleanPass);
 
     if (dbConnected) {
       try {
-        await UserModel.updateOne(
-          { nameLower: cleanName.toLowerCase() },
-          { $setOnInsert: { name: cleanName, nameLower: cleanName.toLowerCase() } },
-          { upsert: true }
-        );
+        const existing = await UserModel.findOne({ email: cleanEmail });
+        if (mode === 'register') {
+          if (!cleanName) {
+            return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
+          }
+          if (existing) {
+            return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito. Isang account lang per email.' });
+          }
+          await UserModel.create({ email: cleanEmail, name: cleanName, passwordHash: pwHash });
+          socket.user = { email: cleanEmail, name: cleanName };
+        } else {
+          if (!existing) {
+            return socket.emit('auth result', { ok: false, error: 'Walang account sa email na ito. Mag-Register muna.' });
+          }
+          if (existing.passwordHash !== pwHash) {
+            return socket.emit('auth result', { ok: false, error: 'Maling password.' });
+          }
+          socket.user = { email: cleanEmail, name: existing.name };
+        }
+
+        onlineSockets[socket.id] = socket.user;
+        socket.emit('auth result', { ok: true, user: socket.user });
+
         const globalMsgs = await MessageModel.find({ room: 'global' }).sort({ createdAt: 1 }).limit(100).lean();
         socket.emit('room history', { room: 'global', messages: globalMsgs });
+        broadcastUsers();
+        return;
       } catch (e) {
-        socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
+        return socket.emit('auth result', { ok: false, error: 'Database error: ' + e.message });
       }
-    } else {
-      socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
     }
 
+    // Fallback memory auth
+    const existingMem = memUsers.get(cleanEmail);
+    if (mode === 'register') {
+      if (!cleanName) return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
+      if (existingMem) return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito. Isang account lang per email.' });
+      memUsers.set(cleanEmail, { email: cleanEmail, name: cleanName, passwordHash: pwHash });
+      socket.user = { email: cleanEmail, name: cleanName };
+    } else {
+      if (!existingMem || existingMem.passwordHash !== pwHash) {
+        return socket.emit('auth result', { ok: false, error: 'Maling email o password.' });
+      }
+      socket.user = { email: cleanEmail, name: existingMem.name };
+    }
+
+    onlineSockets[socket.id] = socket.user;
+    socket.emit('auth result', { ok: true, user: socket.user });
+    socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
     broadcastUsers();
   });
 
-  socket.on('typing', ({ to, isTyping }) => {
-    if (!socket.username) return;
-    if (to === 'global') {
-      socket.broadcast.emit('typing', { room: 'global', from: socket.username, isTyping });
+  socket.on('logout', () => {
+    delete onlineSockets[socket.id];
+    socket.user = null;
+    broadcastUsers();
+  });
+
+  socket.on('typing', ({ toId, isTyping }) => {
+    if (!socket.user) return;
+    if (toId === 'global') {
+      socket.broadcast.emit('typing', { room: 'global', fromName: socket.user.name, isTyping });
     } else {
-      const roomId = getRoomId(socket.username, to);
-      for (const [id, name] of Object.entries(onlineSockets)) {
-        if (name.toLowerCase() === to.toLowerCase()) {
-          io.to(id).emit('typing', { room: roomId, from: socket.username, isTyping });
+      const roomId = getRoomId(socket.user.email, toId);
+      for (const [id, u] of Object.entries(onlineSockets)) {
+        if (u.email === toId.toLowerCase()) {
+          io.to(id).emit('typing', { room: roomId, fromName: socket.user.name, isTyping });
         }
       }
     }
   });
 
-  socket.on('chat message', async ({ to, text }) => {
-    if (!socket.username || !text) return;
+  socket.on('chat message', async ({ toId, text }) => {
+    if (!socket.user || !text) return;
 
-    const roomId = to === 'global' ? 'global' : getRoomId(socket.username, to);
+    const targetId = toId === 'global' ? 'global' : toId.toLowerCase();
+    const roomId = targetId === 'global' ? 'global' : getRoomId(socket.user.email, targetId);
     const msgData = {
       room: roomId,
-      from: socket.username,
-      to: to,
+      fromEmail: socket.user.email,
+      fromName: socket.user.name,
+      toEmail: targetId,
       text: text,
       time: new Date().toLocaleTimeString('en-PH', {
         timeZone: 'Asia/Manila',
@@ -131,11 +212,11 @@ io.on('connection', (socket) => {
       })
     };
 
-    if (to === 'global') {
+    if (targetId === 'global') {
       io.emit('chat message', { room: 'global', message: msgData });
     } else {
-      for (const [id, name] of Object.entries(onlineSockets)) {
-        if (name.toLowerCase() === to.toLowerCase() || name.toLowerCase() === socket.username.toLowerCase()) {
+      for (const [id, u] of Object.entries(onlineSockets)) {
+        if (u.email === targetId || u.email === socket.user.email) {
           io.to(id).emit('chat message', { room: roomId, message: msgData });
         }
       }
@@ -149,9 +230,9 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('get private history', async (otherUser) => {
-    if (!socket.username) return;
-    const roomId = getRoomId(socket.username, otherUser);
+  socket.on('get private history', async (otherId) => {
+    if (!socket.user || !otherId) return;
+    const roomId = getRoomId(socket.user.email, otherId);
 
     if (dbConnected) {
       try {
