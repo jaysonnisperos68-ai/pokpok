@@ -182,6 +182,56 @@ io.on('connection', (socket) => {
     socket.user = null;
     broadcastUsers();
   });
+  // WebRTC Call & Video Call Signaling
+  socket.on('call user', ({ toEmail, offer, callType }) => {
+    if (!socket.user || !toEmail) return;
+    const target = toEmail.toLowerCase();
+    let sent = false;
+    for (const [id, u] of Object.entries(onlineSockets)) {
+      if (u.email.toLowerCase() === target) {
+        io.to(id).emit('incoming call', {
+          fromEmail: socket.user.email,
+          fromName: socket.user.name,
+          fromAvatar: socket.user.avatar || '',
+          offer,
+          callType
+        });
+        sent = true;
+      }
+    }
+    if (!sent) socket.emit('call unavailable', { reason: 'Offline ang kausap mo ngayon.' });
+  });
+
+  socket.on('answer call', ({ toEmail, answer }) => {
+    if (!socket.user || !toEmail) return;
+    const target = toEmail.toLowerCase();
+    for (const [id, u] of Object.entries(onlineSockets)) {
+      if (u.email.toLowerCase() === target) {
+        io.to(id).emit('call answered', { fromEmail: socket.user.email, answer });
+      }
+    }
+  });
+
+  socket.on('ice candidate', ({ toEmail, candidate }) => {
+    if (!socket.user || !toEmail || !candidate) return;
+    const target = toEmail.toLowerCase();
+    for (const [id, u] of Object.entries(onlineSockets)) {
+      if (u.email.toLowerCase() === target) {
+        io.to(id).emit('ice candidate', { fromEmail: socket.user.email, candidate });
+      }
+    }
+  });
+
+  socket.on('end call', ({ toEmail, reason }) => {
+    if (!socket.user || !toEmail) return;
+    const target = toEmail.toLowerCase();
+    for (const [id, u] of Object.entries(onlineSockets)) {
+      if (u.email.toLowerCase() === target) {
+        io.to(id).emit('call ended', { fromEmail: socket.user.email, reason: reason || 'Call ended' });
+      }
+    }
+  });
+
   socket.on('typing', ({ toId, isTyping }) => {
     if (!socket.user) return;
     if (toId === 'global') {
@@ -217,7 +267,6 @@ io.on('connection', (socket) => {
     memHistory[roomId].push(msgData);
     if (dbConnected) MessageModel.create(msgData).catch((e) => console.error('DB save msg error:', e.message));
   });
-
   socket.on('mark seen', async ({ room }) => {
     if (!socket.user || !room) return;
     const viewerEmail = socket.user.email.toLowerCase();
@@ -251,6 +300,7 @@ io.on('connection', (socket) => {
       }
     }
   });
+
   socket.on('react message', async ({ room, msgId, emoji }) => {
     if (!socket.user || !room || !msgId || !emoji) return;
     const userEmail = socket.user.email;

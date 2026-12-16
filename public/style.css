@@ -101,3 +101,19 @@ body { background:var(--bg-main); height:100dvh; display:flex; overflow:hidden; 
 .globe-status { font-size:21px; filter:grayscale(100%); opacity:0.32; transition:all 0.3s ease; user-select:none; cursor:default; line-height:1; }
 .globe-status.lit { filter:sepia(100%) saturate(700%) hue-rotate(5deg) brightness(1.15) drop-shadow(0 0 6px #ffd700) drop-shadow(0 0 14px #f59e0b); opacity:1; transform:scale(1.12); }
 @media (max-width:768px) { .nav-rail,.info-panel{display:none;} .chats-panel{width:100%;border-right:none;} .conversation-panel{display:none;} body.mobile-chat-open .chats-panel{display:none;} body.mobile-chat-open .conversation-panel{display:flex;} .back-btn{display:block;} }
+.call-header-btns { display:flex; align-items:center; gap:8px; }
+.call-icon-btn { background:var(--bg-input); border:none; width:36px; height:36px; border-radius:50%; font-size:18px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background 0.15s; }
+.call-icon-btn:hover { background:var(--bg-active); }
+.call-circle-btn { width:56px; height:56px; border-radius:50%; border:none; font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center; color:#fff; }
+.call-circle-btn.accept { background:#31a24c; }
+.call-circle-btn.decline { background:#ef4444; }
+.call-screen-overlay { position:fixed; inset:0; background:#111827; z-index:1300; display:flex; flex-direction:column; justify-content:space-between; align-items:center; color:#fff; }
+#remoteVideo { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#111827; }
+#localVideo { position:absolute; top:18px; right:18px; width:110px; height:155px; object-fit:cover; border-radius:14px; border:2px solid rgba(255,255,255,0.6); z-index:1302; background:#1f2937; box-shadow:0 4px 16px rgba(0,0,0,0.5); }
+.call-top-info { position:relative; z-index:1301; margin-top:42px; text-align:center; text-shadow:0 2px 8px rgba(0,0,0,0.8); }
+.call-top-info h3 { font-size:22px; }
+.call-top-info p { font-size:14px; color:#d1d5db; margin-top:4px; }
+.call-controls-bar { position:relative; z-index:1301; margin-bottom:36px; display:flex; gap:18px; background:rgba(0,0,0,0.55); padding:12px 22px; border-radius:36px; backdrop-filter:blur(6px); }
+.call-ctrl-btn { width:52px; height:52px; border-radius:50%; border:none; background:rgba(255,255,255,0.2); color:#fff; font-size:22px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.call-ctrl-btn.off { background:#f59e0b; }
+.call-ctrl-btn.hangup { background:#ef4444; }

@@ -9,6 +9,22 @@ let allKnownUsers = new Array();
 let activeChatContacts = new Set();
 let textToForward = '';
 
+let peerConnection = null;
+let localStream = null;
+let currentCallPeer = null;
+let currentCallType = 'video';
+let incomingOfferData = null;
+let ringtoneTimer = null;
+let isMicMuted = false;
+let isCamOff = false;
+
+const rtcConfig = {
+  iceServers: [
+    { urls: 'stun:https://google.com' },
+    { urls: 'stun:https://google.com' }
+  ]
+};
+
 let deviceId = localStorage.getItem('chatDeviceId');
 if (!deviceId) {
   deviceId = 'dev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
@@ -44,6 +60,206 @@ function playNotificationSound() {
     osc.stop(ctx.currentTime + 0.25);
   } catch (e) {}
 }
+
+function startRingtone() {
+  stopRingtone();
+  playNotificationSound();
+  ringtoneTimer = setInterval(playNotificationSound, 1800);
+}
+
+function stopRingtone() {
+  if (ringtoneTimer) {
+    clearInterval(ringtoneTimer);
+    ringtoneTimer = null;
+  }
+}
+function cleanupCallUI() {
+  stopRingtone();
+  if (peerConnection) {
+    try { peerConnection.close(); } catch (e) {}
+    peerConnection = null;
+  }
+  if (localStream) {
+    localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+  }
+  document.getElementById('remoteVideo').srcObject = null;
+  document.getElementById('localVideo').srcObject = null;
+  document.getElementById('activeCallOverlay').style.display = 'none';
+  document.getElementById('incomingCallOverlay').style.display = 'none';
+  currentCallPeer = null;
+  incomingOfferData = null;
+  isMicMuted = false;
+  isCamOff = false;
+  document.getElementById('muteMicBtn').classList.remove('off');
+  document.getElementById('toggleCamBtn').classList.remove('off');
+}
+
+function createPeerConnection(targetEmail) {
+  const pc = new RTCPeerConnection(rtcConfig);
+  pc.onicecandidate = (event) => {
+    if (event.candidate) {
+      socket.emit('ice candidate', { toEmail: targetEmail, candidate: event.candidate });
+    }
+  };
+  pc.ontrack = (event) => {
+    const remoteVid = document.getElementById('remoteVideo');
+    if (remoteVid.srcObject !== event.streams[0]) {
+      remoteVid.srcObject = event.streams[0];
+    }
+    document.getElementById('activeCallStatus').textContent = 'Connected';
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      cleanupCallUI();
+    }
+  };
+  return pc;
+}
+
+window.startCall = async function(callType) {
+  if (!currentUser || activeTarget === 'global') return;
+  const targetUser = allKnownUsers.find(u => u.id === activeTarget);
+  if (!targetUser) return;
+
+  currentCallPeer = targetUser.id;
+  currentCallType = callType;
+
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: callType === 'video'
+    });
+  } catch (err) {
+    alert('Paki-allow ang Camera at Microphone permission sa browser para makatawag.');
+    cleanupCallUI();
+    return;
+  }
+
+  document.getElementById('localVideo').srcObject = localStream;
+  document.getElementById('localVideo').style.display = callType === 'video' ? 'block' : 'none';
+  document.getElementById('toggleCamBtn').style.display = callType === 'video' ? 'flex' : 'none';
+  document.getElementById('activeCallName').textContent = targetUser.name;
+  document.getElementById('activeCallStatus').textContent = 'Ringing...';
+  renderAvatarContent(document.getElementById('activeCallAvatar'), targetUser.name, targetUser.avatar);
+  document.getElementById('activeCallOverlay').style.display = 'flex';
+
+  peerConnection = createPeerConnection(currentCallPeer);
+  localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+  const offer = await peerConnection.createOffer();
+  await peerConnection.setLocalDescription(offer);
+
+  socket.emit('call user', {
+    toEmail: currentCallPeer,
+    offer,
+    callType
+  });
+};
+
+window.acceptIncomingCall = async function() {
+  if (!incomingOfferData) return;
+  stopRingtone();
+  const { fromEmail, fromName, fromAvatar, offer, callType } = incomingOfferData;
+  currentCallPeer = fromEmail;
+  currentCallType = callType;
+  document.getElementById('incomingCallOverlay').style.display = 'none';
+
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: callType === 'video'
+    });
+  } catch (err) {
+    alert('Paki-allow ang Camera at Microphone permission sa browser para masagot ang tawag.');
+    socket.emit('end call', { toEmail: fromEmail, reason: 'Permission denied' });
+    cleanupCallUI();
+    return;
+  }
+
+  document.getElementById('localVideo').srcObject = localStream;
+  document.getElementById('localVideo').style.display = callType === 'video' ? 'block' : 'none';
+  document.getElementById('toggleCamBtn').style.display = callType === 'video' ? 'flex' : 'none';
+  document.getElementById('activeCallName').textContent = fromName;
+  document.getElementById('activeCallStatus').textContent = 'Connecting...';
+  renderAvatarContent(document.getElementById('activeCallAvatar'), fromName, fromAvatar);
+  document.getElementById('activeCallOverlay').style.display = 'flex';
+
+  peerConnection = createPeerConnection(fromEmail);
+  localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+  const answer = await peerConnection.createAnswer();
+  await peerConnection.setLocalDescription(answer);
+
+  socket.emit('answer call', { toEmail: fromEmail, answer });
+  incomingOfferData = null;
+};
+
+window.declineIncomingCall = function() {
+  if (incomingOfferData) {
+    socket.emit('end call', { toEmail: incomingOfferData.fromEmail, reason: 'Declined' });
+  }
+  cleanupCallUI();
+};
+
+window.hangupCall = function() {
+  if (currentCallPeer) {
+    socket.emit('end call', { toEmail: currentCallPeer, reason: 'Call ended' });
+  }
+  cleanupCallUI();
+};
+
+window.toggleMuteMic = function() {
+  if (!localStream) return;
+  isMicMuted = !isMicMuted;
+  localStream.getAudioTracks().forEach(t => { t.enabled = !isMicMuted; });
+  document.getElementById('muteMicBtn').classList.toggle('off', isMicMuted);
+};
+
+window.toggleCamera = function() {
+  if (!localStream) return;
+  isCamOff = !isCamOff;
+  localStream.getVideoTracks().forEach(t => { t.enabled = !isCamOff; });
+  document.getElementById('toggleCamBtn').classList.toggle('off', isCamOff);
+};
+
+socket.on('incoming call', (data) => {
+  if (currentCallPeer || incomingOfferData) {
+    socket.emit('end call', { toEmail: data.fromEmail, reason: 'Busy on another call' });
+    return;
+  }
+  incomingOfferData = data;
+  document.getElementById('incomingCallerName').textContent = data.fromName;
+  document.getElementById('incomingCallTypeText').textContent =
+    data.callType === 'video' ? 'Incoming Video Call...' : 'Incoming Voice Call...';
+  renderAvatarContent(document.getElementById('incomingCallerAvatar'), data.fromName, data.fromAvatar);
+  document.getElementById('incomingCallOverlay').style.display = 'flex';
+  startRingtone();
+});
+
+socket.on('call answered', async ({ answer }) => {
+  if (!peerConnection) return;
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+  document.getElementById('activeCallStatus').textContent = 'Connected';
+});
+
+socket.on('ice candidate', async ({ candidate }) => {
+  if (!peerConnection || !candidate) return;
+  try {
+    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+  } catch (e) {}
+});
+
+socket.on('call ended', ({ reason }) => {
+  cleanupCallUI();
+  if (reason) alert(reason);
+});
+
+socket.on('call unavailable', ({ reason }) => {
+  cleanupCallUI();
+  alert(reason || 'Hindi ma-contact ang user.');
+});
 function renderAvatarContent(el, name, avatarUrl) {
   if (!el) return;
   if (avatarUrl) {
@@ -205,7 +421,6 @@ socket.on('auth result', (res) => {
   }
 
   document.getElementById('myNameTag').textContent = currentUser.name;
-  renderAvatarContent(document.getElementById('railMyAvatar'), currentUser.name, currentUser.avatar);
   renderAvatarContent(document.getElementById('headerMyAvatar'), currentUser.name, currentUser.avatar);
   loginOverlay.style.display = 'none';
 });
@@ -213,7 +428,6 @@ socket.on('auth result', (res) => {
 socket.on('avatar updated', (newAvatar) => {
   if (!currentUser) return;
   currentUser.avatar = newAvatar;
-  renderAvatarContent(document.getElementById('railMyAvatar'), currentUser.name, newAvatar);
   renderAvatarContent(document.getElementById('headerMyAvatar'), currentUser.name, newAvatar);
 });
 
@@ -553,9 +767,11 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
   const hAvatar = document.getElementById('headerAvatar');
   const iAvatar = document.getElementById('infoAvatar');
   const globeBarEl = document.getElementById('globeBarWrap');
+  const callBtnsEl = document.getElementById('privateCallBtns');
 
   if (targetId === 'global') {
     if (globeBarEl) globeBarEl.style.display = 'block';
+    if (callBtnsEl) callBtnsEl.style.display = 'none';
     hAvatar.style.display = 'none';
     iAvatar.style.display = 'none';
     headerNameEl.textContent = `● ${onlineCount} Online`;
@@ -563,6 +779,7 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
     headerStatusEl.style.display = 'none';
   } else {
     if (globeBarEl) globeBarEl.style.display = 'none';
+    if (callBtnsEl) callBtnsEl.style.display = 'flex';
     hAvatar.style.display = 'flex';
     iAvatar.style.display = 'flex';
     hAvatar.style.background = color;
@@ -597,6 +814,11 @@ socket.on('users update', (usersList) => {
   const globeBarEl = document.getElementById('globeBarWrap');
   if (globeBarEl) {
     globeBarEl.style.display = activeTarget === 'global' ? 'block' : 'none';
+  }
+
+  const callBtnsEl = document.getElementById('privateCallBtns');
+  if (callBtnsEl) {
+    callBtnsEl.style.display = activeTarget === 'global' ? 'none' : 'flex';
   }
 
   if (activeTarget === 'global') {

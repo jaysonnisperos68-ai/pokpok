@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -44,7 +44,36 @@
         <button type="button" class="photo-close-btn" onclick="closePhotoViewer()">✕</button>
       </div>
       <div class="photo-viewer-body" id="photoViewerBody"></div>
-      <button type="button" class="photo-change-btn" id="photoChangeBtn" id="photoChangeBtn" style="display:none;" onclick="triggerAvatarUpload()">📷 Change Profile Picture</button>
+      <button type="button" class="photo-change-btn" id="photoChangeBtn" style="display:none;" onclick="triggerAvatarUpload()">📷 Change Profile Picture</button>
+    </div>
+  </div>
+
+  <!-- Incoming Call Pop-up -->
+  <div class="login-overlay" id="incomingCallOverlay" style="display:none; z-index:1200;">
+    <div class="login-card" style="align-items:center; text-align:center;">
+      <div class="avatar" id="incomingCallerAvatar" style="width:72px; height:72px; font-size:26px;">?</div>
+      <h3 id="incomingCallerName" style="font-size:20px;">Caller</h3>
+      <p id="incomingCallTypeText" style="font-size:14px; color:var(--text-sub);">Incoming Video Call...</p>
+      <div style="display:flex; gap:18px; margin-top:10px;">
+        <button type="button" class="call-circle-btn decline" onclick="declineIncomingCall()" title="Decline">📵</button>
+        <button type="button" class="call-circle-btn accept" onclick="acceptIncomingCall()" title="Answer">📞</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Voice / Video Call Full-Screen Overlay -->
+  <div class="call-screen-overlay" id="activeCallOverlay" style="display:none;">
+    <video id="remoteVideo" autoplay playsinline></video>
+    <video id="localVideo" autoplay playsinline muted></video>
+    <div class="call-top-info">
+      <div class="avatar" id="activeCallAvatar" style="width:64px; height:64px; font-size:22px; margin:0 auto 8px;">?</div>
+      <h3 id="activeCallName">Calling...</h3>
+      <p id="activeCallStatus">Connecting...</p>
+    </div>
+    <div class="call-controls-bar">
+      <button type="button" class="call-ctrl-btn" id="muteMicBtn" onclick="toggleMuteMic()" title="Mute / Unmute Mic">🎤</button>
+      <button type="button" class="call-ctrl-btn" id="toggleCamBtn" onclick="toggleCamera()" title="Camera On / Off">📹</button>
+      <button type="button" class="call-ctrl-btn hangup" onclick="hangupCall()" title="End Call">📵</button>
     </div>
   </div>
 
@@ -85,6 +114,10 @@
           <span id="headerStatus" style="display:none;"></span>
         </div>
       </div>
+      <div class="call-header-btns" id="privateCallBtns" style="display:none;">
+        <button type="button" class="call-icon-btn" onclick="startCall('audio')" title="Voice Call">📞</button>
+        <button type="button" class="call-icon-btn" onclick="startCall('video')" title="Video Call">📹</button>
+      </div>
     </div>
 
     <div class="globe-bar-wrap" id="globeBarWrap">
@@ -108,6 +141,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=23"></script>
+  <script src="app.js?v=24"></script>
 </body>
 </html>
