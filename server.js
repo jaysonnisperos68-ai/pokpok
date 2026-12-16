@@ -1,399 +1,238 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const path = require('path');
-const crypto = require('crypto');
 const mongoose = require('mongoose');
+const path = require('path');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  pingTimeout: 20000,
-  pingInterval: 10000,
-  maxHttpBufferSize: 5e6
+  cors: { origin: '*' },
+  maxHttpBufferSize: 1e7 // 10MB limit para sa HD avatars
 });
 
+app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// --- MONGODB ATLAS CONNECTION ---
+const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
+mongoose.connect(MONGO_URI)
+  .then(() => console.log('MongoDB Atlas Connected'))
+  .catch((err) => console.error('MongoDB Error:', err.message));
+
+// --- SCHEMAS ---
 const userSchema = new mongoose.Schema({
-  email: { type: String, required: true, unique: true },
   name: { type: String, required: true },
-  passwordHash: { type: String, required: true },
-  avatar: { type: String, default: '' }
-});
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  password: { type: String, required: true },
+  avatar: { type: String, default: '' },
+  color: { type: String, default: '#0084ff' }
+}, { timestamps: true });
 
 const messageSchema = new mongoose.Schema({
-  msgId: { type: String, index: true },
-  room: { type: String, required: true, index: true },
-  fromEmail: { type: String, required: true },
-  fromName: { type: String, required: true },
-  toEmail: { type: String, required: true },
+  room: { type: String, required: true, index: true }, // 'global' o sorted 'userId1_userId2'
+  senderId: { type: String, required: true },
+  senderName: { type: String, required: true },
+  senderAvatar: { type: String, default: '' },
+  senderColor: { type: String, default: '#0084ff' },
+  receiverId: { type: String, default: 'global' },
   text: { type: String, required: true },
-  time: { type: String, required: true },
-  forwarded: { type: Boolean, default: false },
-  edited: { type: Boolean, default: false },
-  seenBy: { type: [String], default: [] },
-  reactions: { type: Object, default: {} },
-  createdAt: { type: Date, default: Date.now }
-}, { strict: false });
+  seenBy: [{ type: String }]
+}, { timestamps: true });
 
-const UserModel = mongoose.model('User', userSchema);
-const MessageModel = mongoose.model('Message', messageSchema);
-const MONGO_URI = process.env.MONGO_URI || '';
-let dbConnected = false;
+const User = mongoose.model('User', userSchema);
+const Message = mongoose.model('Message', messageSchema);
 
-if (MONGO_URI) {
-  mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 })
-    .then(() => {
-      dbConnected = true;
-      console.log('Connected to MongoDB Atlas!');
-    })
-    .catch((err) => {
-      dbConnected = false;
-      console.error('MongoDB connection error:', err.message);
+// --- HELPER: PRIVATE ROOM ID ---
+function getPrivateRoom(id1, id2) {
+  return [String(id1), String(id2)].sort().join('_');
+}
+
+// --- AUTH ROUTES ---
+app.post('/api/register', async (req, res) => {
+  try {
+    const { name, email, password } = req.body;
+    if (!name || !email || !password) {
+      return res.status(400).json({ error: 'Punan ang lahat ng fields.' });
+    }
+    const existing = await User.findOne({ email: email.toLowerCase().trim() });
+    if (existing) return res.status(400).json({ error: 'Nakarehistro na ang email na ito.' });
+
+    const colors = ['#0084ff', '#e91e63', '#9c27b0', '#009688', '#ff5722', '#3f51b5'];
+    const randomColor = colors[Math.floor(Math.random() * colors.length)];
+
+    const user = await User.create({
+      name: name.trim(),
+      email: email.toLowerCase().trim(),
+      password,
+      color: randomColor
     });
-}
-
-const memUsers = new Map();
-const memHistory = { global: new Array() };
-const onlineSockets = {};
-
-function hashPassword(pw) {
-  return crypto.createHash('sha256').update(pw).digest('hex');
-}
-
-function getRoomId(email1, email2) {
-  return [email1.toLowerCase(), email2.toLowerCase()].sort().join('__');
-}
-
-function isEmailAlreadyLoggedIn(email, currentSocketId, deviceId) {
-  const target = email.toLowerCase();
-  for (const [id, u] of Object.entries(onlineSockets)) {
-    if (id !== currentSocketId && u.email.toLowerCase() === target) {
-      if (deviceId && u.deviceId === deviceId) {
-        delete onlineSockets[id];
-        return false;
-      }
-      return true;
-    }
+    res.json({ user: { _id: user._id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } });
+  } catch (err) {
+    res.status(500).json({ error: 'Server error sa pag-register.' });
   }
-  return false;
+});
+
+app.post('/api/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await User.findOne({ email: email?.toLowerCase().trim(), password });
+    if (!user) return res.status(401).json({ error: 'Maling email o password.' });
+
+    res.json({ user: { _id: user._id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } });
+  } catch (err) {
+    res.status(500).json({ error: 'Server error sa pag-login.' });
+  }
+});
+
+// --- USERS & AVATAR ROUTES ---
+app.get('/api/users', async (req, res) => {
+  try {
+    const users = await User.find({}, '_id name email avatar color').sort({ name: 1 });
+    res.json(users);
+  } catch (err) {
+    res.status(500).json([]);
+  }
+});
+
+app.post('/api/avatar', async (req, res) => {
+  try {
+    const { userId, avatar } = req.body;
+    const user = await User.findByIdAndUpdate(userId, { avatar }, { new: true });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    io.emit('avatar-updated', { userId: String(user._id), avatar: user.avatar });
+    res.json({ avatar: user.avatar });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update avatar' });
+  }
+});
+
+// --- MESSAGES HISTORY ROUTE ---
+app.get('/api/messages/:room', async (req, res) => {
+  try {
+    const messages = await Message.find({ room: req.params.room }).sort({ createdAt: 1 }).limit(150);
+    res.json(messages);
+  } catch (err) {
+    res.status(500).json([]);
+  }
+});
+// --- SOCKET.IO REAL-TIME & WEBRTC SIGNALING ---
+const onlineUsers = new Map(); // userId -> Set of socketIds
+
+function broadcastOnlineUsers() {
+  const onlineIds = Array.from(onlineUsers.keys());
+  io.emit('online-users', onlineIds);
 }
 
-function emitToUser(targetEmail, eventName, payload) {
-  const target = (targetEmail || '').toLowerCase();
-  let count = 0;
-  for (const [id, u] of Object.entries(onlineSockets)) {
-    if (u.email.toLowerCase() === target) {
-      io.to(id).emit(eventName, payload);
-      count++;
-    }
-  }
-  return count > 0;
-}
-
-async function broadcastUsers() {
-  const activeEmails = new Set(Object.values(onlineSockets).map(u => u.email.toLowerCase()));
-  let allUsers = Array.from(memUsers.values());
-
-  if (dbConnected) {
-    try {
-      const dbUsers = await UserModel.find({}).lean();
-      allUsers = dbUsers.map(u => ({ email: u.email, name: u.name, avatar: u.avatar || '' }));
-    } catch (e) {}
-  }
-
-  const seen = new Set();
-  const list = new Array();
-  for (const u of allUsers) {
-    if (!u.email) continue;
-    const key = u.email.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      list.push({ id: key, name: u.name, avatar: u.avatar || '', online: activeEmails.has(key) });
-    }
-  }
-  io.emit('users update', list);
-}
 io.on('connection', (socket) => {
-  socket.on('auth', async ({ mode, email, password, name, deviceId }) => {
-    const cleanEmail = (email || '').trim().toLowerCase();
-    const cleanPass = (password || '').trim();
-    const cleanName = (name || '').trim();
+  // Register user socket & join personal userId room
+  socket.on('register-user', (userId) => {
+    if (!userId) return;
+    const uid = String(userId);
+    socket.userId = uid;
+    socket.join(uid); // Personal room para ma-reach kahit userId o socket.id ang gamitin
 
-    if (!cleanEmail || !cleanPass) {
-      return socket.emit('auth result', { ok: false, error: 'Ilagay ang email at password.' });
-    }
-    if (isEmailAlreadyLoggedIn(cleanEmail, socket.id, deviceId)) {
-      return socket.emit('auth result', { ok: false, error: 'Naka-log in na ang account na ito sa ibang device.' });
-    }
+    if (!onlineUsers.has(uid)) onlineUsers.set(uid, new Set());
+    onlineUsers.get(uid).add(socket.id);
+    broadcastOnlineUsers();
+  });
 
-    const pwHash = hashPassword(cleanPass);
+  // Send Global or Private Message
+  socket.on('send-message', async (data) => {
+    try {
+      const { senderId, senderName, senderAvatar, senderColor, receiverId, text } = data;
+      const room = receiverId === 'global' ? 'global' : getPrivateRoom(senderId, receiverId);
 
-    if (dbConnected) {
-      try {
-        const existing = await UserModel.findOne({ email: cleanEmail });
-        if (mode === 'register') {
-          if (!cleanName) return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
-          if (existing) return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito.' });
-          await UserModel.create({ email: cleanEmail, name: cleanName, passwordHash: pwHash, avatar: '' });
-          socket.user = { email: cleanEmail, name: cleanName, avatar: '', deviceId };
-        } else {
-          if (!existing) return socket.emit('auth result', { ok: false, error: 'Walang account sa email na ito.' });
-          if (existing.passwordHash !== pwHash) return socket.emit('auth result', { ok: false, error: 'Maling password.' });
-          socket.user = { email: cleanEmail, name: existing.name, avatar: existing.avatar || '', deviceId };
-        }
+      const saved = await Message.create({
+        room,
+        senderId: String(senderId),
+        senderName,
+        senderAvatar: senderAvatar || '',
+        senderColor: senderColor || '#0084ff',
+        receiverId: String(receiverId),
+        text,
+        seenBy: [String(senderId)]
+      });
 
-        onlineSockets[socket.id] = socket.user;
-        socket.emit('auth result', { ok: true, user: socket.user });
-        const globalMsgs = await MessageModel.find({ room: 'global' }).sort({ createdAt: 1 }).limit(100).lean();
-        socket.emit('room history', { room: 'global', messages: globalMsgs });
-        broadcastUsers();
-        return;
-      } catch (e) {
-        return socket.emit('auth result', { ok: false, error: 'Database error: ' + e.message });
+      if (receiverId === 'global') {
+        io.emit('new-message', saved);
+      } else {
+        io.to(String(senderId)).to(String(receiverId)).emit('new-message', saved);
       }
+    } catch (err) {
+      console.error('Message error:', err.message);
     }
-
-    const existingMem = memUsers.get(cleanEmail);
-    if (mode === 'register') {
-      if (!cleanName) return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
-      if (existingMem) return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito.' });
-      memUsers.set(cleanEmail, { email: cleanEmail, name: cleanName, passwordHash: pwHash, avatar: '' });
-      socket.user = { email: cleanEmail, name: cleanName, avatar: '', deviceId };
-    } else {
-      if (!existingMem || existingMem.passwordHash !== pwHash) return socket.emit('auth result', { ok: false, error: 'Maling email o password.' });
-      socket.user = { email: cleanEmail, name: existingMem.name, avatar: existingMem.avatar || '', deviceId };
-    }
-
-    onlineSockets[socket.id] = socket.user;
-    socket.emit('auth result', { ok: true, user: socket.user });
-    socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
-    broadcastUsers();
   });
 
-  socket.on('update avatar', async (avatarDataUrl) => {
-    if (!socket.user || typeof avatarDataUrl !== 'string') return;
-    const email = socket.user.email;
-    socket.user.avatar = avatarDataUrl;
-    if (onlineSockets[socket.id]) onlineSockets[socket.id].avatar = avatarDataUrl;
-    const memUser = memUsers.get(email);
-    if (memUser) memUser.avatar = avatarDataUrl;
-
-    if (dbConnected) {
-      try {
-        await UserModel.updateOne({ email }, { $set: { avatar: avatarDataUrl } });
-      } catch (e) {}
+  // Mark Messages Seen
+  socket.on('mark-seen', async ({ room, userId }) => {
+    try {
+      if (!room || !userId) return;
+      const uid = String(userId);
+      await Message.updateMany(
+        { room, seenBy: { $ne: uid } },
+        { $addToSet: { seenBy: uid } }
+      );
+      io.emit('messages-seen', { room, userId: uid });
+    } catch (err) {
+      console.error('Seen error:', err.message);
     }
-    socket.emit('avatar updated', avatarDataUrl);
-    broadcastUsers();
   });
 
-  socket.on('logout', () => {
-    delete onlineSockets[socket.id];
-    socket.user = null;
-    broadcastUsers();
-  });
-  socket.on('call user', ({ toEmail, offer, callType }) => {
-    if (!socket.user || !toEmail) return;
-    const delivered = emitToUser(toEmail, 'incoming call', {
-      fromEmail: socket.user.email,
-      fromName: socket.user.name,
-      fromAvatar: socket.user.avatar || '',
+  // --- WEBRTC 2-WAY VOICE & VIDEO CALL SIGNALING ---
+  // Gumagana kahit userId o socket.id ang ipasa sa `to`
+  socket.on('call-user', ({ to, offer, callType, callerName, callerAvatar }) => {
+    io.to(String(to)).emit('incoming-call', {
+      from: socket.userId || socket.id,
+      callerSocketId: socket.id,
       offer,
-      callType
+      callType,
+      callerName,
+      callerAvatar
     });
-    if (!delivered) {
-      socket.emit('call unavailable', { reason: 'Offline ang kausap mo ngayon.' });
-    }
   });
 
-  socket.on('answer call', ({ toEmail, answer }) => {
-    if (!socket.user || !toEmail) return;
-    emitToUser(toEmail, 'call answered', { fromEmail: socket.user.email, answer });
-  });
-
-  socket.on('ice candidate', ({ toEmail, candidate }) => {
-    if (!socket.user || !toEmail || !candidate) return;
-    emitToUser(toEmail, 'ice candidate', { fromEmail: socket.user.email, candidate });
-  });
-
-  socket.on('end call', ({ toEmail, reason }) => {
-    if (!socket.user || !toEmail) return;
-    emitToUser(toEmail, 'call ended', { fromEmail: socket.user.email, reason: reason || 'Call ended' });
-  });
-
-  socket.on('typing', ({ toId, isTyping }) => {
-    if (!socket.user) return;
-    if (toId === 'global') {
-      socket.broadcast.emit('typing', { room: 'global', fromName: socket.user.name, isTyping });
-    } else {
-      const roomId = getRoomId(socket.user.email, toId);
-      emitToUser(toId, 'typing', { room: roomId, fromName: socket.user.name, isTyping });
-    }
-  });
-
-  socket.on('chat message', async ({ toId, text, forwarded }) => {
-    if (!socket.user || !text) return;
-    const targetId = toId === 'global' ? 'global' : toId.toLowerCase();
-    const roomId = targetId === 'global' ? 'global' : getRoomId(socket.user.email, targetId);
-    const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-    const msgData = {
-      msgId, room: roomId, fromEmail: socket.user.email, fromName: socket.user.name, toEmail: targetId,
-      text, forwarded: !!forwarded, seenBy: [], reactions: {},
-      time: new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' })
-    };
-
-    if (targetId === 'global') {
-      io.emit('chat message', { room: 'global', message: msgData });
-    } else {
-      emitToUser(targetId, 'chat message', { room: roomId, message: msgData });
-      emitToUser(socket.user.email, 'chat message', { room: roomId, message: msgData });
-    }
-
-    if (!memHistory[roomId]) memHistory[roomId] = new Array();
-    memHistory[roomId].push(msgData);
-    if (dbConnected) MessageModel.create(msgData).catch((e) => console.error('DB save msg error:', e.message));
-  });
-  socket.on('mark seen', async ({ room }) => {
-    if (!socket.user || !room) return;
-    const viewerEmail = socket.user.email.toLowerCase();
-    const viewerName = socket.user.name;
-
-    const list = memHistory[room] || new Array();
-    list.forEach(m => {
-      if (m.fromEmail && m.fromEmail.toLowerCase() !== viewerEmail) {
-        if (!m.seenBy) m.seenBy = new Array();
-        if (!m.seenBy.includes(viewerName)) m.seenBy.push(viewerName);
-      }
+  socket.on('answer-call', ({ to, answer }) => {
+    io.to(String(to)).emit('call-answered', {
+      from: socket.userId || socket.id,
+      answer
     });
-
-    if (dbConnected) {
-      try {
-        await MessageModel.updateMany(
-          { room, fromEmail: { $ne: viewerEmail }, seenBy: { $ne: viewerName } },
-          { $addToSet: { seenBy: viewerName } }
-        );
-      } catch (e) {}
-    }
-
-    if (room === 'global') {
-      io.emit('room seen', { room: 'global', viewerName, viewerEmail });
-    } else {
-      room.split('__').forEach(em => emitToUser(em, 'room seen', { room, viewerName, viewerEmail }));
-    }
   });
 
-  socket.on('react message', async ({ room, msgId, emoji }) => {
-    if (!socket.user || !room || !msgId || !emoji) return;
-    const userEmail = socket.user.email;
-    let updatedReactions = {};
-    const targetMem = (memHistory[room] || new Array()).find(m => m.msgId === msgId);
-    if (targetMem) {
-      if (!targetMem.reactions) targetMem.reactions = {};
-      if (targetMem.reactions[userEmail] === emoji) delete targetMem.reactions[userEmail];
-      else targetMem.reactions[userEmail] = emoji;
-      updatedReactions = targetMem.reactions;
-    }
-    if (dbConnected) {
-      try {
-        const doc = await MessageModel.findOne({ msgId });
-        if (doc) {
-          const rx = doc.reactions || {};
-          if (rx[userEmail] === emoji) delete rx[userEmail];
-          else rx[userEmail] = emoji;
-          doc.reactions = rx;
-          doc.markModified('reactions');
-          await doc.save();
-          updatedReactions = rx;
-        }
-      } catch (e) {}
-    }
-    if (room === 'global') io.emit('message reacted', { room, msgId, reactions: updatedReactions });
-    else room.split('__').forEach(em => emitToUser(em, 'message reacted', { room, msgId, reactions: updatedReactions }));
+  socket.on('ice-candidate', ({ to, candidate }) => {
+    io.to(String(to)).emit('ice-candidate', {
+      from: socket.userId || socket.id,
+      candidate
+    });
   });
 
-  socket.on('edit message', async ({ room, msgId, newText }) => {
-    if (!socket.user || !room || !msgId || !newText) return;
-    const userEmail = socket.user.email;
-    const cleanText = newText.trim();
-    if (!cleanText) return;
-
-    const targetMem = (memHistory[room] || new Array()).find(m => m.msgId === msgId && m.fromEmail === userEmail);
-    if (targetMem) {
-      targetMem.text = cleanText;
-      targetMem.edited = true;
-    }
-
-    if (dbConnected) {
-      try {
-        await MessageModel.updateOne({ msgId, fromEmail: userEmail }, { $set: { text: cleanText, edited: true } });
-      } catch (e) {}
-    }
-
-    if (room === 'global') io.emit('message edited', { room, msgId, newText: cleanText });
-    else room.split('__').forEach(em => emitToUser(em, 'message edited', { room, msgId, newText: cleanText }));
+  socket.on('reject-call', ({ to }) => {
+    io.to(String(to)).emit('call-rejected');
   });
 
-  socket.on('delete message', async ({ room, msgId }) => {
-    if (!socket.user || !room || !msgId) return;
-    const userEmail = socket.user.email;
-    if (memHistory[room]) {
-      memHistory[room] = memHistory[room].filter(m => !(m.msgId === msgId && m.fromEmail === userEmail));
-    }
-    if (dbConnected) {
-      try {
-        await MessageModel.deleteOne({ msgId, fromEmail: userEmail });
-      } catch (e) {}
-    }
-    if (room === 'global') io.emit('message deleted', { room, msgId });
-    else room.split('__').forEach(em => emitToUser(em, 'message deleted', { room, msgId }));
+  socket.on('end-call', ({ to }) => {
+    io.to(String(to)).emit('call-ended');
   });
 
-  socket.on('get private history', async (otherId) => {
-    if (!socket.user || !otherId) return;
-    const roomId = getRoomId(socket.user.email, otherId);
-    if (dbConnected) {
-      try {
-        const msgs = await MessageModel.find({ room: roomId }).sort({ createdAt: 1 }).limit(100).lean();
-        socket.emit('room history', { room: roomId, messages: msgs });
-        return;
-      } catch (e) {}
-    }
-    socket.emit('room history', { room: roomId, messages: memHistory[roomId] || new Array() });
-  });
-
-  socket.on('get chat contacts', async () => {
-    if (!socket.user) return;
-    const myEmail = socket.user.email.toLowerCase();
-    const contactEmails = new Set();
-
-    for (const roomKey of Object.keys(memHistory)) {
-      if (roomKey !== 'global' && roomKey.includes(myEmail) && (memHistory[roomKey] || new Array()).length > 0) {
-        roomKey.split('__').forEach(em => { if (em !== myEmail) contactEmails.add(em); });
-      }
-    }
-
-    if (dbConnected) {
-      try {
-        const myRooms = await MessageModel.distinct('room', {
-          $or: [{ fromEmail: myEmail }, { toEmail: myEmail }]
-        });
-        myRooms.forEach(r => {
-          if (r && r !== 'global') {
-            r.split('__').forEach(em => { if (em !== myEmail) contactEmails.add(em); });
-          }
-        });
-      } catch (e) {}
-    }
-    socket.emit('chat contacts', Array.from(contactEmails));
-  });
-
+  // Disconnect cleanup
   socket.on('disconnect', () => {
-    delete onlineSockets[socket.id];
-    broadcastUsers();
+    if (socket.userId && onlineUsers.has(socket.userId)) {
+      const sockets = onlineUsers.get(socket.userId);
+      sockets.delete(socket.id);
+      if (sockets.size === 0) {
+        onlineUsers.delete(socket.userId);
+      }
+      broadcastOnlineUsers();
+    }
   });
+});
+
+// Fallback route for SPA
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}`));
+server.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
