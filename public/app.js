@@ -22,9 +22,11 @@ if (localStorage.getItem('darkMode') === 'true') {
   document.body.classList.add('dark-mode');
 }
 
-window.toggleDarkMode = function() {
-  const isDark = document.body.classList.toggle('dark-mode');
-  localStorage.setItem('darkMode', isDark);
+window.togglePasswordVisibility = function() {
+  const isHidden = passwordInput.type === 'password';
+  passwordInput.type = isHidden ? 'text' : 'password';
+  document.getElementById('togglePwBtn').textContent = isHidden ? '🙈' : '👁️';
+
 };
 
 window.setAuthMode = function(mode) {
