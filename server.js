@@ -8,19 +8,17 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' },
-  maxHttpBufferSize: 1e7 // 10MB limit para sa HD avatars
+  maxHttpBufferSize: 1e7
 });
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// --- MONGODB ATLAS CONNECTION ---
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 mongoose.connect(MONGO_URI)
   .then(() => console.log('MongoDB Atlas Connected'))
   .catch((err) => console.error('MongoDB Error:', err.message));
 
-// --- SCHEMAS ---
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -30,7 +28,7 @@ const userSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 const messageSchema = new mongoose.Schema({
-  room: { type: String, required: true, index: true }, // 'global' o sorted 'userId1_userId2'
+  room: { type: String, required: true, index: true },
   senderId: { type: String, required: true },
   senderName: { type: String, required: true },
   senderAvatar: { type: String, default: '' },
@@ -43,12 +41,10 @@ const messageSchema = new mongoose.Schema({
 const User = mongoose.model('User', userSchema);
 const Message = mongoose.model('Message', messageSchema);
 
-// --- HELPER: PRIVATE ROOM ID ---
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
 
-// --- AUTH ROUTES ---
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -85,7 +81,6 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// --- USERS & AVATAR ROUTES ---
 app.get('/api/users', async (req, res) => {
   try {
     const users = await User.find({}, '_id name email avatar color').sort({ name: 1 });
@@ -107,7 +102,6 @@ app.post('/api/avatar', async (req, res) => {
   }
 });
 
-// --- MESSAGES HISTORY ROUTE ---
 app.get('/api/messages/:room', async (req, res) => {
   try {
     const messages = await Message.find({ room: req.params.room }).sort({ createdAt: 1 }).limit(150);
@@ -116,8 +110,8 @@ app.get('/api/messages/:room', async (req, res) => {
     res.status(500).json([]);
   }
 });
-// --- SOCKET.IO REAL-TIME & WEBRTC SIGNALING ---
-const onlineUsers = new Map(); // userId -> Set of socketIds
+
+const onlineUsers = new Map();
 
 function broadcastOnlineUsers() {
   const onlineIds = Array.from(onlineUsers.keys());
@@ -125,19 +119,17 @@ function broadcastOnlineUsers() {
 }
 
 io.on('connection', (socket) => {
-  // Register user socket & join personal userId room
   socket.on('register-user', (userId) => {
     if (!userId) return;
     const uid = String(userId);
     socket.userId = uid;
-    socket.join(uid); // Personal room para ma-reach kahit userId o socket.id ang gamitin
+    socket.join(uid);
 
     if (!onlineUsers.has(uid)) onlineUsers.set(uid, new Set());
     onlineUsers.get(uid).add(socket.id);
     broadcastOnlineUsers();
   });
 
-  // Send Global or Private Message
   socket.on('send-message', async (data) => {
     try {
       const { senderId, senderName, senderAvatar, senderColor, receiverId, text } = data;
@@ -164,7 +156,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Mark Messages Seen
   socket.on('mark-seen', async ({ room, userId }) => {
     try {
       if (!room || !userId) return;
@@ -179,8 +170,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // --- WEBRTC 2-WAY VOICE & VIDEO CALL SIGNALING ---
-  // Gumagana kahit userId o socket.id ang ipasa sa `to`
   socket.on('call-user', ({ to, offer, callType, callerName, callerAvatar }) => {
     io.to(String(to)).emit('incoming-call', {
       from: socket.userId || socket.id,
@@ -214,7 +203,6 @@ io.on('connection', (socket) => {
     io.to(String(to)).emit('call-ended');
   });
 
-  // Disconnect cleanup
   socket.on('disconnect', () => {
     if (socket.userId && onlineUsers.has(socket.userId)) {
       const sockets = onlineUsers.get(socket.userId);
@@ -227,8 +215,7 @@ io.on('connection', (socket) => {
   });
 });
 
-// Fallback route for SPA
-app.get('*', (req, res) => {
+app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
