@@ -570,6 +570,15 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
 
 socket.on('users update', (usersList) => {
   allKnownUsers = usersList;
+
+  // Iilaw ang Globe icon sa middle top kapag 2 o higit pa ang online
+  const onlineCount = usersList.filter(u => u.online).length;
+  const globeEl = document.getElementById('globeStatusIcon');
+  if (globeEl) {
+    globeEl.classList.toggle('lit', onlineCount >= 2);
+    globeEl.title = onlineCount >= 2 ? `${onlineCount} Online` : '1 Online (Ikaw lang)';
+  }
+
   if (!currentUser) return;
 
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);

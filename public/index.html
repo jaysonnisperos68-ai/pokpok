@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -96,6 +96,11 @@
           <span id="headerStatus">● Public Room</span>
         </div>
       </div>
+
+      <div class="conv-center">
+        <div class="globe-status" id="globeStatusIcon" title="1 Online">🌐</div>
+      </div>
+
       <button class="theme-btn" onclick="toggleDarkMode()">🌓</button>
     </div>
 
@@ -114,6 +119,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>
