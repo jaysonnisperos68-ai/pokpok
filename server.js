@@ -32,6 +32,7 @@ const messageSchema = new mongoose.Schema({
   time: { type: String, required: true },
   forwarded: { type: Boolean, default: false },
   edited: { type: Boolean, default: false },
+  seenBy: { type: [String], default: [] },
   reactions: { type: Object, default: {} },
   createdAt: { type: Date, default: Date.now }
 }, { strict: false });
@@ -164,7 +165,6 @@ io.on('connection', (socket) => {
     const email = socket.user.email;
     socket.user.avatar = avatarDataUrl;
     if (onlineSockets[socket.id]) onlineSockets[socket.id].avatar = avatarDataUrl;
-
     const memUser = memUsers.get(email);
     if (memUser) memUser.avatar = avatarDataUrl;
 
@@ -173,7 +173,6 @@ io.on('connection', (socket) => {
         await UserModel.updateOne({ email }, { $set: { avatar: avatarDataUrl } });
       } catch (e) {}
     }
-
     socket.emit('avatar updated', avatarDataUrl);
     broadcastUsers();
   });
@@ -202,7 +201,7 @@ io.on('connection', (socket) => {
     const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
     const msgData = {
       msgId, room: roomId, fromEmail: socket.user.email, fromName: socket.user.name, toEmail: targetId,
-      text, forwarded: !!forwarded, reactions: {},
+      text, forwarded: !!forwarded, seenBy: [], reactions: {},
       time: new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' })
     };
 
@@ -219,6 +218,39 @@ io.on('connection', (socket) => {
     if (dbConnected) MessageModel.create(msgData).catch((e) => console.error('DB save msg error:', e.message));
   });
 
+  socket.on('mark seen', async ({ room }) => {
+    if (!socket.user || !room) return;
+    const viewerEmail = socket.user.email.toLowerCase();
+    const viewerName = socket.user.name;
+
+    const list = memHistory[room] || new Array();
+    list.forEach(m => {
+      if (m.fromEmail && m.fromEmail.toLowerCase() !== viewerEmail) {
+        if (!m.seenBy) m.seenBy = new Array();
+        if (!m.seenBy.includes(viewerName)) m.seenBy.push(viewerName);
+      }
+    });
+
+    if (dbConnected) {
+      try {
+        await MessageModel.updateMany(
+          { room, fromEmail: { $ne: viewerEmail }, seenBy: { $ne: viewerName } },
+          { $addToSet: { seenBy: viewerName } }
+        );
+      } catch (e) {}
+    }
+
+    if (room === 'global') {
+      io.emit('room seen', { room: 'global', viewerName, viewerEmail });
+    } else {
+      const parts = room.split('__');
+      for (const [id, u] of Object.entries(onlineSockets)) {
+        if (parts.includes(u.email.toLowerCase())) {
+          io.to(id).emit('room seen', { room, viewerName, viewerEmail });
+        }
+      }
+    }
+  });
   socket.on('react message', async ({ room, msgId, emoji }) => {
     if (!socket.user || !room || !msgId || !emoji) return;
     const userEmail = socket.user.email;
@@ -252,6 +284,7 @@ io.on('connection', (socket) => {
       }
     }
   });
+
   socket.on('edit message', async ({ room, msgId, newText }) => {
     if (!socket.user || !room || !msgId || !newText) return;
     const userEmail = socket.user.email;

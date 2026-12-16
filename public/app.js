@@ -283,6 +283,28 @@ function setBubbleText(bubbleEl, text, isEdited) {
     bubbleEl.appendChild(tag);
   }
 }
+
+function updateSeenIndicator(roomKey) {
+  document.querySelectorAll('.seen-status').forEach(el => el.remove());
+  if (!currentUser) return;
+  const list = localStore[roomKey] || new Array();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    if (m.fromEmail && m.fromEmail.toLowerCase() === currentUser.email) {
+      if (m.seenBy && m.seenBy.length > 0) {
+        const wrapEl = document.getElementById('wrap-' + m.msgId);
+        if (wrapEl) {
+          const seenDiv = document.createElement('div');
+          seenDiv.className = 'seen-status';
+          seenDiv.textContent = roomKey === 'global' ? '✓ Seen by ' + m.seenBy.join(', ') : '✓ Seen';
+          wrapEl.appendChild(seenDiv);
+          messagesArea.scrollTop = messagesArea.scrollHeight;
+        }
+      }
+      break;
+    }
+  }
+}
 function renderMessageBubble(msg) {
   removeTypingBubble();
   const isMe = currentUser && msg.fromEmail && msg.fromEmail.toLowerCase() === currentUser.email;
@@ -430,6 +452,10 @@ function renderActiveRoom() {
   const roomKey = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
   const list = localStore[roomKey] || new Array();
   list.forEach(renderMessageBubble);
+  updateSeenIndicator(roomKey);
+  if (list.some(m => m.fromEmail && m.fromEmail.toLowerCase() !== currentUser.email && !(m.seenBy || new Array()).includes(currentUser.name))) {
+    socket.emit('mark seen', { room: roomKey });
+  }
 }
 
 window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
@@ -514,6 +540,19 @@ socket.on('room history', ({ room, messages }) => {
   if (room === currentRoom) renderActiveRoom();
 });
 
+socket.on('room seen', ({ room, viewerName }) => {
+  if (!currentUser) return;
+  const list = localStore[room] || new Array();
+  list.forEach(m => {
+    if (m.fromEmail && m.fromEmail.toLowerCase() === currentUser.email) {
+      if (!m.seenBy) m.seenBy = new Array();
+      if (!m.seenBy.includes(viewerName)) m.seenBy.push(viewerName);
+    }
+  });
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
+  if (room === currentRoom) updateSeenIndicator(room);
+});
+
 socket.on('typing', ({ room, fromName, isTyping }) => {
   if (!currentUser) return;
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
@@ -561,10 +600,22 @@ socket.on('chat message', ({ room, message }) => {
   if (previewEl) previewEl.textContent = (isMe ? 'You: ' : '') + message.text;
 
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
-  if (room === currentRoom) renderMessageBubble(message);
-  else {
+  if (room === currentRoom) {
+    renderMessageBubble(message);
+    updateSeenIndicator(room);
+    if (!isMe && document.visibilityState === 'visible') {
+      socket.emit('mark seen', { room });
+    }
+  } else {
     const badgeEl = document.getElementById('badge-' + safeId(targetId));
     if (badgeEl) badgeEl.style.display = 'inline-block';
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && currentUser) {
+    const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
+    socket.emit('mark seen', { room: currentRoom });
   }
 });
 
