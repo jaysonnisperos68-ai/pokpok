@@ -1,4 +1,43 @@
-function logoutAccount() {
+const socket = io();
+
+let authMode = 'login';
+let currentUser = null;
+let activeTarget = 'global';
+const localStore = { global: new Array() };
+let typingTimeout = null;
+
+const loginOverlay = document.getElementById('loginOverlay');
+const loginForm = document.getElementById('loginForm');
+const nameInput = document.getElementById('nameInput');
+const emailInput = document.getElementById('emailInput');
+const passwordInput = document.getElementById('passwordInput');
+const authError = document.getElementById('authError');
+const chatForm = document.getElementById('chatForm');
+const messageInput = document.getElementById('messageInput');
+const messagesArea = document.getElementById('messagesArea');
+const onlineUsersList = document.getElementById('onlineUsersList');
+const typingIndicator = document.getElementById('typingIndicator');
+
+if (localStorage.getItem('darkMode') === 'true') {
+  document.body.classList.add('dark-mode');
+}
+
+window.toggleDarkMode = function() {
+  const isDark = document.body.classList.toggle('dark-mode');
+  localStorage.setItem('darkMode', isDark);
+};
+
+window.setAuthMode = function(mode) {
+  authMode = mode;
+  authError.textContent = '';
+  document.getElementById('tabLogin').classList.toggle('active', mode === 'login');
+  document.getElementById('tabRegister').classList.toggle('active', mode === 'register');
+  nameInput.style.display = mode === 'register' ? 'block' : 'none';
+  nameInput.required = mode === 'register';
+  document.getElementById('authSubmitBtn').textContent = mode === 'register' ? 'Create Account' : 'Log In';
+};
+
+window.logoutAccount = function() {
   socket.emit('logout');
   localStorage.removeItem('savedAuth');
   currentUser = null;
@@ -10,4 +49,208 @@ function logoutAccount() {
   nameInput.value = '';
   authError.textContent = '';
   loginOverlay.style.display = 'flex';
+};
+
+loginForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  authError.textContent = '';
+  socket.emit('auth', {
+    mode: authMode,
+    email: emailInput.value.trim().toLowerCase(),
+    password: passwordInput.value.trim(),
+    name: nameInput.value.trim()
+  });
+});
+
+socket.on('connect', () => {
+  const saved = localStorage.getItem('savedAuth');
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved);
+      socket.emit('auth', { mode: 'login', email: parsed.email, password: parsed.password });
+    } catch (e) {}
+  }
+});
+
+socket.on('auth result', (res) => {
+  if (!res.ok) {
+    authError.textContent = res.error;
+    loginOverlay.style.display = 'flex';
+    return;
+  }
+
+  currentUser = res.user;
+  if (emailInput.value && passwordInput.value) {
+    localStorage.setItem('savedAuth', JSON.stringify({
+      email: emailInput.value.trim().toLowerCase(),
+      password: passwordInput.value.trim()
+    }));
+  }
+
+  document.getElementById('myNameTag').textContent = currentUser.name;
+  loginOverlay.style.display = 'none';
+});
+
+function getRoomId(e1, e2) {
+  return [e1.toLowerCase(), e2.toLowerCase()].sort().join('__');
 }
+
+function getInitials(name) {
+  return name.slice(0, 2).toUpperCase();
+}
+
+function safeId(str) {
+  return str.replace(/[^a-z0-9]/gi, '_');
+}
+
+function renderMessageBubble(msg) {
+  const isMe = currentUser && msg.fromEmail && msg.fromEmail.toLowerCase() === currentUser.email;
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-wrap ' + (isMe ? 'sent' : 'received');
+
+  const nameLabel = document.createElement('div');
+  nameLabel.className = 'sender-name';
+  nameLabel.textContent = (isMe ? 'You' : msg.fromName) + ' · ' + msg.time;
+
+  const bubble = document.createElement('div');
+  bubble.className = 'msg';
+  bubble.textContent = msg.text;
+
+  wrap.appendChild(nameLabel);
+  wrap.appendChild(bubble);
+  messagesArea.appendChild(wrap);
+  messagesArea.scrollTop = messagesArea.scrollHeight;
+}
+
+function renderActiveRoom() {
+  messagesArea.innerHTML = '';
+  typingIndicator.textContent = '';
+  if (!currentUser) return;
+  const roomKey = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
+  const list = localStore[roomKey] || new Array();
+  list.forEach(renderMessageBubble);
+}
+
+window.openChat = function(targetId, displayName, initials, color) {
+  activeTarget = targetId;
+  document.body.classList.add('mobile-chat-open');
+
+  document.querySelectorAll('.chat-item').forEach(el => el.classList.remove('active'));
+  const itemEl = document.getElementById('item-' + safeId(targetId));
+  if (itemEl) itemEl.classList.add('active');
+
+  const badgeEl = document.getElementById('badge-' + safeId(targetId));
+  if (badgeEl) badgeEl.style.display = 'none';
+
+  document.getElementById('headerName').textContent = displayName;
+  document.getElementById('headerStatus').textContent = targetId === 'global' ? '● Public Room' : '● Private Chat';
+  document.getElementById('infoName').textContent = displayName;
+  document.getElementById('infoDesc').textContent = targetId === 'global'
+    ? 'Lahat ng online ay kasali sa room na ito.'
+    : 'Private 1-on-1 conversation kay ' + displayName + '.';
+
+  const hAvatar = document.getElementById('headerAvatar');
+  const iAvatar = document.getElementById('infoAvatar');
+  hAvatar.textContent = initials;
+  iAvatar.textContent = initials;
+  hAvatar.style.background = color;
+  iAvatar.style.background = color;
+
+  if (targetId !== 'global') {
+    socket.emit('get private history', targetId);
+  }
+  renderActiveRoom();
+};
+
+socket.on('users update', (usersList) => {
+  if (!currentUser) return;
+  const others = usersList.filter(u => u.id && u.id !== currentUser.email);
+  onlineUsersList.innerHTML = '';
+
+  if (others.length === 0) {
+    onlineUsersList.innerHTML = '<p style="font-size:13px; color:var(--text-sub); padding:10px 16px;">Wala pang ibang users...</p>';
+    return;
+  }
+
+  others.forEach(({ id, name, online }) => {
+    const sid = safeId(id);
+    const div = document.createElement('div');
+    div.className = 'chat-item' + (activeTarget === id ? ' active' : '');
+    div.id = 'item-' + sid;
+    div.onclick = () => window.openChat(id, name, getInitials(name), '#31a24c');
+
+    const dotColor = online ? '#31a24c' : '#9ca3af';
+    const statusText = online ? 'Online · Tap to chat' : 'Offline · Tap to message';
+
+    div.innerHTML = `
+      <div class="avatar-wrap">
+        <div class="avatar" style="background:#31a24c;">${getInitials(name)}</div>
+        <div class="online-dot" style="background:${dotColor};"></div>
+      </div>
+      <div class="chat-meta">
+        <h4>${name}</h4>
+        <p id="preview-${sid}">${statusText}</p>
+      </div>
+      <span class="unread-badge" id="badge-${sid}">New</span>
+    `;
+    onlineUsersList.appendChild(div);
+  });
+});
+
+socket.on('room history', ({ room, messages }) => {
+  localStore[room] = messages;
+  if (!currentUser) return;
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
+  if (room === currentRoom) {
+    renderActiveRoom();
+  }
+});
+
+socket.on('typing', ({ room, fromName, isTyping }) => {
+  if (!currentUser) return;
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
+  if (room === currentRoom) {
+    typingIndicator.textContent = isTyping ? `${fromName} is typing...` : '';
+  }
+});
+
+socket.on('chat message', ({ room, message }) => {
+  if (!localStore[room]) localStore[room] = new Array();
+  localStore[room].push(message);
+  if (!currentUser) return;
+
+  const isMe = message.fromEmail === currentUser.email;
+  const targetId = room === 'global' ? 'global' : (isMe ? message.toEmail : message.fromEmail);
+  const previewEl = document.getElementById('preview-' + safeId(targetId));
+  if (previewEl) {
+    previewEl.textContent = (isMe ? 'You: ' : '') + message.text;
+  }
+
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
+  if (room === currentRoom) {
+    typingIndicator.textContent = '';
+    renderMessageBubble(message);
+  } else {
+    const badgeEl = document.getElementById('badge-' + safeId(targetId));
+    if (badgeEl) badgeEl.style.display = 'inline-block';
+  }
+});
+
+messageInput.addEventListener('input', () => {
+  socket.emit('typing', { toId: activeTarget, isTyping: true });
+  clearTimeout(typingTimeout);
+  typingTimeout = setTimeout(() => {
+    socket.emit('typing', { toId: activeTarget, isTyping: false });
+  }, 1500);
+});
+
+chatForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = messageInput.value.trim();
+  if (!text) return;
+
+  clearTimeout(typingTimeout);
+  socket.emit('typing', { toId: activeTarget, isTyping: false });
+  socket.emit('chat message', { toId: activeTarget, text: text });
+  messageInput.value = '';
+});
