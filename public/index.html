@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -44,15 +44,8 @@
         <button type="button" class="photo-close-btn" onclick="closePhotoViewer()">✕</button>
       </div>
       <div class="photo-viewer-body" id="photoViewerBody"></div>
-      <button type="button" class="photo-change-btn" id="photoChangeBtn" style="display:none;" onclick="triggerAvatarUpload()">📷 Change Profile Picture</button>
+      <button type="button" class="photo-change-btn" id="photoChangeBtn" id="photoChangeBtn" style="display:none;" onclick="triggerAvatarUpload()">📷 Change Profile Picture</button>
     </div>
-  </div>
-
-  <div class="nav-rail">
-    <div class="my-avatar-btn" id="railMyAvatar" onclick="viewMyAvatar()" title="View / Change Profile Picture">?</div>
-    <div class="nav-icon active">💬</div>
-    <div class="nav-icon" onclick="logoutAccount()" title="Log Out">🚪</div>
-    <div class="nav-icon nav-bottom" onclick="toggleDarkMode()" title="Dark Mode">🌓</div>
   </div>
 
   <div class="chats-panel">
@@ -63,6 +56,7 @@
       </div>
       <div class="header-controls">
         <span class="user-tag" id="myNameTag" onclick="logoutAccount()" title="Click to Log Out">User</span>
+        <button class="theme-btn" onclick="toggleDarkMode()" title="Dark Mode">🌓</button>
       </div>
     </div>
 
