@@ -14,6 +14,7 @@ let localStream = null;
 let currentCallPeer = null;
 let currentCallType = 'video';
 let incomingOfferData = null;
+let pendingIceCandidates = new Array();
 let ringtoneTimer = null;
 let isMicMuted = false;
 let isCamOff = false;
@@ -21,8 +22,24 @@ let isCamOff = false;
 const rtcConfig = {
   iceServers: [
     { urls: 'stun:https://google.com' },
-    { urls: 'stun:https://google.com' }
-  ]
+    { urls: 'stun:https://google.com' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
+  ],
+  iceCandidatePoolSize: 10
 };
 
 let deviceId = localStorage.getItem('chatDeviceId');
@@ -64,7 +81,7 @@ function playNotificationSound() {
 function startRingtone() {
   stopRingtone();
   playNotificationSound();
-  ringtoneTimer = setInterval(playNotificationSound, 1800);
+  ringtoneTimer = setInterval(playNotificationSound, 1500);
 }
 
 function stopRingtone() {
@@ -75,6 +92,7 @@ function stopRingtone() {
 }
 function cleanupCallUI() {
   stopRingtone();
+  document.title = 'Messenger App';
   if (peerConnection) {
     try { peerConnection.close(); } catch (e) {}
     peerConnection = null;
@@ -83,12 +101,15 @@ function cleanupCallUI() {
     localStream.getTracks().forEach(t => t.stop());
     localStream = null;
   }
-  document.getElementById('remoteVideo').srcObject = null;
-  document.getElementById('localVideo').srcObject = null;
+  const remoteVid = document.getElementById('remoteVideo');
+  const localVid = document.getElementById('localVideo');
+  if (remoteVid) remoteVid.srcObject = null;
+  if (localVid) localVid.srcObject = null;
   document.getElementById('activeCallOverlay').style.display = 'none';
   document.getElementById('incomingCallOverlay').style.display = 'none';
   currentCallPeer = null;
   incomingOfferData = null;
+  pendingIceCandidates = new Array();
   isMicMuted = false;
   isCamOff = false;
   document.getElementById('muteMicBtn').classList.remove('off');
@@ -97,23 +118,42 @@ function cleanupCallUI() {
 
 function createPeerConnection(targetEmail) {
   const pc = new RTCPeerConnection(rtcConfig);
+
   pc.onicecandidate = (event) => {
     if (event.candidate) {
       socket.emit('ice candidate', { toEmail: targetEmail, candidate: event.candidate });
     }
   };
+
   pc.ontrack = (event) => {
     const remoteVid = document.getElementById('remoteVideo');
-    if (remoteVid.srcObject !== event.streams[0]) {
+    if (event.streams && event.streams[0]) {
       remoteVid.srcObject = event.streams[0];
+    } else {
+      if (!remoteVid.srcObject) {
+        remoteVid.srcObject = new MediaStream();
+      }
+      remoteVid.srcObject.addTrack(event.track);
     }
-    document.getElementById('activeCallStatus').textContent = 'Connected';
+    remoteVid.muted = false;
+    remoteVid.volume = 1.0;
+    remoteVid.play().catch(() => {});
+    document.getElementById('activeCallStatus').textContent = 'Connected · Live';
   };
-  pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+
+  pc.oniceconnectionstatechange = () => {
+    const state = pc.iceConnectionState;
+    if (state === 'connected' || state === 'completed') {
+      stopRingtone();
+      document.getElementById('activeCallStatus').textContent = 'Connected · Live';
+    } else if (state === 'failed') {
+      alert('Mahina ang signal o na-block ang connection. Subukan ulit.');
+      cleanupCallUI();
+    } else if (state === 'closed') {
       cleanupCallUI();
     }
   };
+
   return pc;
 }
 
@@ -124,11 +164,12 @@ window.startCall = async function(callType) {
 
   currentCallPeer = targetUser.id;
   currentCallType = callType;
+  pendingIceCandidates = new Array();
 
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: callType === 'video'
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: callType === 'video' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false
     });
   } catch (err) {
     alert('Paki-allow ang Camera at Microphone permission sa browser para makatawag.');
@@ -136,8 +177,11 @@ window.startCall = async function(callType) {
     return;
   }
 
-  document.getElementById('localVideo').srcObject = localStream;
-  document.getElementById('localVideo').style.display = callType === 'video' ? 'block' : 'none';
+  const localVid = document.getElementById('localVideo');
+  localVid.srcObject = localStream;
+  localVid.muted = true;
+  localVid.play().catch(() => {});
+  localVid.style.display = callType === 'video' ? 'block' : 'none';
   document.getElementById('toggleCamBtn').style.display = callType === 'video' ? 'flex' : 'none';
   document.getElementById('activeCallName').textContent = targetUser.name;
   document.getElementById('activeCallStatus').textContent = 'Ringing...';
@@ -160,6 +204,7 @@ window.startCall = async function(callType) {
 window.acceptIncomingCall = async function() {
   if (!incomingOfferData) return;
   stopRingtone();
+  document.title = 'Messenger App';
   const { fromEmail, fromName, fromAvatar, offer, callType } = incomingOfferData;
   currentCallPeer = fromEmail;
   currentCallType = callType;
@@ -167,8 +212,8 @@ window.acceptIncomingCall = async function() {
 
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: callType === 'video'
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: callType === 'video' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false
     });
   } catch (err) {
     alert('Paki-allow ang Camera at Microphone permission sa browser para masagot ang tawag.');
@@ -177,8 +222,11 @@ window.acceptIncomingCall = async function() {
     return;
   }
 
-  document.getElementById('localVideo').srcObject = localStream;
-  document.getElementById('localVideo').style.display = callType === 'video' ? 'block' : 'none';
+  const localVid = document.getElementById('localVideo');
+  localVid.srcObject = localStream;
+  localVid.muted = true;
+  localVid.play().catch(() => {});
+  localVid.style.display = callType === 'video' ? 'block' : 'none';
   document.getElementById('toggleCamBtn').style.display = callType === 'video' ? 'flex' : 'none';
   document.getElementById('activeCallName').textContent = fromName;
   document.getElementById('activeCallStatus').textContent = 'Connecting...';
@@ -189,6 +237,11 @@ window.acceptIncomingCall = async function() {
   localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
 
   await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+  for (const cand of pendingIceCandidates) {
+    try { await peerConnection.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
+  }
+  pendingIceCandidates = new Array();
+
   const answer = await peerConnection.createAnswer();
   await peerConnection.setLocalDescription(answer);
 
@@ -230,6 +283,8 @@ socket.on('incoming call', (data) => {
     return;
   }
   incomingOfferData = data;
+  pendingIceCandidates = new Array();
+  document.title = `📞 ${data.fromName} is calling...`;
   document.getElementById('incomingCallerName').textContent = data.fromName;
   document.getElementById('incomingCallTypeText').textContent =
     data.callType === 'video' ? 'Incoming Video Call...' : 'Incoming Voice Call...';
@@ -239,16 +294,25 @@ socket.on('incoming call', (data) => {
 });
 
 socket.on('call answered', async ({ answer }) => {
+  stopRingtone();
   if (!peerConnection) return;
   await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
-  document.getElementById('activeCallStatus').textContent = 'Connected';
+  for (const cand of pendingIceCandidates) {
+    try { await peerConnection.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
+  }
+  pendingIceCandidates = new Array();
+  document.getElementById('activeCallStatus').textContent = 'Connected · Live';
 });
 
 socket.on('ice candidate', async ({ candidate }) => {
-  if (!peerConnection || !candidate) return;
-  try {
-    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
-  } catch (e) {}
+  if (!candidate) return;
+  if (peerConnection && peerConnection.remoteDescription) {
+    try {
+      await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (e) {}
+  } else {
+    pendingIceCandidates.push(candidate);
+  }
 });
 
 socket.on('call ended', ({ reason }) => {
