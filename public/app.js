@@ -76,10 +76,7 @@ window.viewMyAvatar = function() {
 };
 
 window.viewActiveChatAvatar = function() {
-  if (activeTarget === 'global') {
-    window.openPhotoViewer('Global Messenger Room', '', false);
-    return;
-  }
+  if (activeTarget === 'global') return;
   const targetUser = allKnownUsers.find(u => u.id === activeTarget);
   if (targetUser) {
     window.openPhotoViewer(targetUser.name, targetUser.avatar || '', false);
@@ -553,12 +550,22 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
   const onlineCount = Math.max(1, allKnownUsers.filter(u => u.online).length);
   const headerNameEl = document.getElementById('headerName');
   const headerStatusEl = document.getElementById('headerStatus');
+  const hAvatar = document.getElementById('headerAvatar');
+  const iAvatar = document.getElementById('infoAvatar');
 
   if (targetId === 'global') {
+    hAvatar.style.display = 'none';
+    iAvatar.style.display = 'none';
     headerNameEl.textContent = `● ${onlineCount} Online`;
     headerNameEl.style.color = '#31a24c';
     headerStatusEl.style.display = 'none';
   } else {
+    hAvatar.style.display = 'flex';
+    iAvatar.style.display = 'flex';
+    hAvatar.style.background = color;
+    iAvatar.style.background = color;
+    renderAvatarContent(hAvatar, initials, avatarUrl);
+    renderAvatarContent(iAvatar, initials, avatarUrl);
     headerNameEl.textContent = displayName;
     headerNameEl.style.color = '';
     headerStatusEl.textContent = '● Private Chat';
@@ -569,13 +576,6 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
   document.getElementById('infoDesc').textContent = targetId === 'global'
     ? 'Lahat ng online ay kasali sa room na ito.'
     : 'Private 1-on-1 conversation kay ' + displayName + '.';
-
-  const hAvatar = document.getElementById('headerAvatar');
-  const iAvatar = document.getElementById('infoAvatar');
-  hAvatar.style.background = color;
-  iAvatar.style.background = color;
-  renderAvatarContent(hAvatar, initials, avatarUrl);
-  renderAvatarContent(iAvatar, initials, avatarUrl);
 
   if (targetId !== 'global') socket.emit('get private history', targetId);
   renderActiveRoom();
@@ -594,6 +594,8 @@ socket.on('users update', (usersList) => {
   if (activeTarget === 'global') {
     const headerNameEl = document.getElementById('headerName');
     const headerStatusEl = document.getElementById('headerStatus');
+    const hAvatar = document.getElementById('headerAvatar');
+    if (hAvatar) hAvatar.style.display = 'none';
     if (headerNameEl) {
       headerNameEl.textContent = `● ${onlineCount} Online`;
       headerNameEl.style.color = '#31a24c';

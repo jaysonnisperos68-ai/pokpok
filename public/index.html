@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -69,11 +69,7 @@
 
     <div class="chat-list">
       <div class="section-label">Group Chat</div>
-      <div class="chat-item active" id="item-global" onclick="openChat('global', 'Global Messenger Room', 'GC', '#0084ff', '')">
-        <div class="avatar-wrap">
-          <div class="avatar">GC</div>
-          <div class="online-dot"></div>
-        </div>
+      <div class="chat-item active" id="item-global" onclick="openChat('global', 'Global Messenger Room', '', '#0084ff', '')">
         <div class="chat-meta">
           <h4>Global Messenger Room</h4>
           <p id="preview-global">Public group chat</p>
@@ -90,7 +86,7 @@
     <div class="conv-header">
       <div class="conv-left">
         <button class="back-btn" onclick="document.body.classList.remove('mobile-chat-open')">←</button>
-        <div class="avatar" id="headerAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer;" title="View Profile Picture">GC</div>
+        <div class="avatar" id="headerAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer; display:none;" title="View Profile Picture"></div>
         <div>
           <h3 id="headerName">● 1 Online</h3>
           <span id="headerStatus" style="display:none;"></span>
@@ -114,12 +110,12 @@
   </div>
 
   <div class="info-panel">
-    <div class="avatar" id="infoAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer;" title="View Profile Picture">GC</div>
+    <div class="avatar" id="infoAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer; display:none;" title="View Profile Picture"></div>
     <h3 id="infoName">Global Messenger Room</h3>
     <p id="infoDesc" style="font-size:13px; color:var(--text-sub); margin-top:4px;">Lahat ng online ay kasali sa room na ito.</p>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=21"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>
