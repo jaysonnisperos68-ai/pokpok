@@ -3,6 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const mongoose = require('mongoose');
 const path = require('path');
+const bcrypt = require('bcryptjs');
 
 const app = express();
 const server = http.createServer(app);
@@ -18,7 +19,6 @@ const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 mongoose.connect(MONGO_URI)
   .then(() => console.log('MongoDB Atlas Connected'))
   .catch((err) => console.error('MongoDB Error:', err.message));
-
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -44,7 +44,6 @@ const Message = mongoose.model('Message', messageSchema);
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
-
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -56,11 +55,12 @@ app.post('/api/register', async (req, res) => {
 
     const colors = ['#0084ff', '#e91e63', '#9c27b0', '#009688', '#ff5722', '#3f51b5'];
     const randomColor = colors[Math.floor(Math.random() * colors.length)];
+    const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await User.create({
       name: name.trim(),
       email: email.toLowerCase().trim(),
-      password,
+      password: hashedPassword,
       color: randomColor
     });
     res.json({ user: { _id: user._id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } });
@@ -72,15 +72,20 @@ app.post('/api/register', async (req, res) => {
 app.post('/api/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email: email?.toLowerCase().trim(), password });
+    const user = await User.findOne({ email: email?.toLowerCase().trim() });
     if (!user) return res.status(401).json({ error: 'Maling email o password.' });
+
+    const isMatch = user.password.startsWith('$2')
+      ? await bcrypt.compare(password, user.password)
+      : user.password === password;
+
+    if (!isMatch) return res.status(401).json({ error: 'Maling email o password.' });
 
     res.json({ user: { _id: user._id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } });
   } catch (err) {
     res.status(500).json({ error: 'Server error sa pag-login.' });
   }
 });
-
 app.get('/api/users', async (req, res) => {
   try {
     const users = await User.find({}, '_id name email avatar color').sort({ name: 1 });
@@ -110,7 +115,6 @@ app.get('/api/messages/:room', async (req, res) => {
     res.status(500).json([]);
   }
 });
-
 const onlineUsers = new Map();
 
 function broadcastOnlineUsers() {
@@ -169,7 +173,6 @@ io.on('connection', (socket) => {
       console.error('Seen error:', err.message);
     }
   });
-
   socket.on('call-user', ({ to, offer, callType, callerName, callerAvatar }) => {
     io.to(String(to)).emit('incoming-call', {
       from: socket.userId || socket.id,
