@@ -87,3 +87,6 @@ body { background:var(--bg-main); height:100dvh; display:flex; overflow:hidden; 
 .seen-status { display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:4px; padding:0 2px; }
 .seen-mini-avatar { width:16px; height:16px; border-radius:50%; background:#31a24c; color:#fff; font-size:9px; font-weight:bold; display:inline-flex; justify-content:center; align-items:center; overflow:hidden; border:1px solid var(--bg-main); }
 .seen-mini-avatar img { width:100%; height:100%; object-fit:cover; border-radius:50%; display:block; }
+.msg-actions { display:none; align-items:center; gap:2px; }
+.msg-wrap.show-actions .msg-actions { display:flex; }
+.msg { cursor:pointer; }

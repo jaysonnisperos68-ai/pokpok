@@ -122,6 +122,7 @@ window.logoutAccount = function() {
 
 document.addEventListener('click', () => {
   document.querySelectorAll('.msg-wrap.show-picker').forEach(el => el.classList.remove('show-picker'));
+  document.querySelectorAll('.msg-wrap.show-actions').forEach(el => el.classList.remove('show-actions'));
   document.querySelectorAll('.dots-wrap.open').forEach(el => el.classList.remove('open'));
 });
 loginForm.addEventListener('submit', (e) => {
@@ -349,8 +350,11 @@ function renderMessageBubble(msg) {
   setBubbleText(bubble, msg.text, msg.edited);
 
   let pressTimer = null;
+  let longPressed = false;
   const startPress = () => {
+    longPressed = false;
     pressTimer = setTimeout(() => {
+      longPressed = true;
       document.querySelectorAll('.msg-wrap.show-picker').forEach(el => el.classList.remove('show-picker'));
       wrap.classList.add('show-picker');
     }, 450);
@@ -367,7 +371,19 @@ function renderMessageBubble(msg) {
     e.preventDefault();
     wrap.classList.add('show-picker');
   });
-  bubble.addEventListener('click', (e) => e.stopPropagation());
+
+  // Single click/tap sa bubble para ilabas o itago ang 3-dots (⋮) at Forward arrow (↪)
+  bubble.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (longPressed) {
+      longPressed = false;
+      return;
+    }
+    const wasShown = wrap.classList.contains('show-actions');
+    document.querySelectorAll('.msg-wrap.show-actions').forEach(el => el.classList.remove('show-actions'));
+    document.querySelectorAll('.dots-wrap.open').forEach(el => el.classList.remove('open'));
+    if (!wasShown) wrap.classList.add('show-actions');
+  });
 
   const picker = document.createElement('div');
   picker.className = 'react-picker';
@@ -387,6 +403,9 @@ function renderMessageBubble(msg) {
   bubbleRow.appendChild(bubble);
   bubbleRow.appendChild(picker);
 
+  const actionsWrap = document.createElement('div');
+  actionsWrap.className = 'msg-actions';
+
   const fwdBtn = document.createElement('button');
   fwdBtn.type = 'button';
   fwdBtn.className = 'fwd-btn';
@@ -394,10 +413,11 @@ function renderMessageBubble(msg) {
   fwdBtn.textContent = '↪';
   fwdBtn.onclick = (e) => {
     e.stopPropagation();
+    wrap.classList.remove('show-actions');
     const latestTxt = (localStore[roomKey] || new Array()).find(m => m.msgId === msgId)?.text || msg.text;
     window.openForwardModal(latestTxt);
   };
-  bubbleRow.appendChild(fwdBtn);
+  actionsWrap.appendChild(fwdBtn);
 
   if (isMe && !msgId.startsWith('legacy_')) {
     const dotsWrap = document.createElement('div');
@@ -423,6 +443,7 @@ function renderMessageBubble(msg) {
     editBtn.onclick = (e) => {
       e.stopPropagation();
       dotsWrap.classList.remove('open');
+      wrap.classList.remove('show-actions');
       const currentTxt = (localStore[roomKey] || new Array()).find(m => m.msgId === msgId)?.text || msg.text;
       const updated = prompt('Edit message:', currentTxt);
       if (updated && updated.trim() && updated.trim() !== currentTxt) {
@@ -437,6 +458,7 @@ function renderMessageBubble(msg) {
     delBtn.onclick = (e) => {
       e.stopPropagation();
       dotsWrap.classList.remove('open');
+      wrap.classList.remove('show-actions');
       if (confirm('Burahin ang message na ito?')) {
         socket.emit('delete message', { room: roomKey, msgId });
       }
@@ -446,8 +468,10 @@ function renderMessageBubble(msg) {
     menu.appendChild(delBtn);
     dotsWrap.appendChild(dotsBtn);
     dotsWrap.appendChild(menu);
-    bubbleRow.appendChild(dotsWrap);
+    actionsWrap.appendChild(dotsWrap);
   }
+
+  bubbleRow.appendChild(actionsWrap);
 
   const pills = document.createElement('div');
   pills.className = 'reaction-pills';
