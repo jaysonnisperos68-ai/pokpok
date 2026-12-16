@@ -552,14 +552,17 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
   const headerStatusEl = document.getElementById('headerStatus');
   const hAvatar = document.getElementById('headerAvatar');
   const iAvatar = document.getElementById('infoAvatar');
+  const globeBarEl = document.getElementById('globeBarWrap');
 
   if (targetId === 'global') {
+    if (globeBarEl) globeBarEl.style.display = 'block';
     hAvatar.style.display = 'none';
     iAvatar.style.display = 'none';
     headerNameEl.textContent = `● ${onlineCount} Online`;
     headerNameEl.style.color = '#31a24c';
     headerStatusEl.style.display = 'none';
   } else {
+    if (globeBarEl) globeBarEl.style.display = 'none';
     hAvatar.style.display = 'flex';
     iAvatar.style.display = 'flex';
     hAvatar.style.background = color;
@@ -589,6 +592,11 @@ socket.on('users update', (usersList) => {
   if (globeEl) {
     globeEl.classList.toggle('lit', onlineCount >= 2);
     globeEl.title = onlineCount >= 2 ? `${onlineCount} Online` : '1 Online';
+  }
+
+  const globeBarEl = document.getElementById('globeBarWrap');
+  if (globeBarEl) {
+    globeBarEl.style.display = activeTarget === 'global' ? 'block' : 'none';
   }
 
   if (activeTarget === 'global') {
