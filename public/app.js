@@ -296,7 +296,20 @@ function updateSeenIndicator(roomKey) {
         if (wrapEl) {
           const seenDiv = document.createElement('div');
           seenDiv.className = 'seen-status';
-          seenDiv.textContent = roomKey === 'global' ? '✓ Seen by ' + m.seenBy.join(', ') : '✓ Seen';
+          seenDiv.title = 'Seen by ' + m.seenBy.join(', ');
+
+          m.seenBy.forEach(viewerName => {
+            const matchedUser = allKnownUsers.find(u => u.name && u.name.toLowerCase() === viewerName.toLowerCase());
+            const mini = document.createElement('span');
+            mini.className = 'seen-mini-avatar';
+            if (matchedUser && matchedUser.avatar) {
+              mini.innerHTML = `<img src="${matchedUser.avatar}" alt="${viewerName}">`;
+            } else {
+              mini.textContent = (viewerName || '?').slice(0, 2).toUpperCase();
+            }
+            seenDiv.appendChild(mini);
+          });
+
           wrapEl.appendChild(seenDiv);
           messagesArea.scrollTop = messagesArea.scrollHeight;
         }
@@ -490,6 +503,9 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
 socket.on('users update', (usersList) => {
   allKnownUsers = usersList;
   if (!currentUser) return;
+
+  const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
+  updateSeenIndicator(currentRoom);
 
   if (activeTarget !== 'global') {
     const activeUser = usersList.find(u => u.id === activeTarget);
