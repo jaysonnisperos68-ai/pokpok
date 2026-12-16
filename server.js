@@ -21,20 +21,21 @@ const userSchema = new mongoose.Schema({
 });
 
 const messageSchema = new mongoose.Schema({
-  msgId: { type: String, required: true, unique: true },
+  msgId: { type: String, index: true },
   room: { type: String, required: true, index: true },
   fromEmail: { type: String, required: true },
   fromName: { type: String, required: true },
   toEmail: { type: String, required: true },
   text: { type: String, required: true },
   time: { type: String, required: true },
+  forwarded: { type: Boolean, default: false },
+  edited: { type: Boolean, default: false },
   reactions: { type: Object, default: {} },
   createdAt: { type: Date, default: Date.now }
-});
+}, { strict: false });
 
 const UserModel = mongoose.model('User', userSchema);
 const MessageModel = mongoose.model('Message', messageSchema);
-
 const MONGO_URI = process.env.MONGO_URI || '';
 let dbConnected = false;
 
@@ -84,9 +85,7 @@ async function broadcastUsers() {
     try {
       const dbUsers = await UserModel.find({}).lean();
       allUsers = dbUsers.map(u => ({ email: u.email, name: u.name }));
-    } catch (e) {
-      console.error('DB read users error:', e.message);
-    }
+    } catch (e) {}
   }
 
   const seen = new Set();
@@ -163,7 +162,6 @@ io.on('connection', (socket) => {
     socket.user = null;
     broadcastUsers();
   });
-
   socket.on('typing', ({ toId, isTyping }) => {
     if (!socket.user) return;
     if (toId === 'global') {
@@ -176,13 +174,14 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('chat message', async ({ toId, text }) => {
+  socket.on('chat message', async ({ toId, text, forwarded }) => {
     if (!socket.user || !text) return;
     const targetId = toId === 'global' ? 'global' : toId.toLowerCase();
     const roomId = targetId === 'global' ? 'global' : getRoomId(socket.user.email, targetId);
     const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
     const msgData = {
-      msgId, room: roomId, fromEmail: socket.user.email, fromName: socket.user.name, toEmail: targetId, text, reactions: {},
+      msgId, room: roomId, fromEmail: socket.user.email, fromName: socket.user.name, toEmail: targetId,
+      text, forwarded: !!forwarded, reactions: {},
       time: new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' })
     };
 
@@ -198,59 +197,6 @@ io.on('connection', (socket) => {
     memHistory[roomId].push(msgData);
     if (dbConnected) MessageModel.create(msgData).catch((e) => console.error('DB save msg error:', e.message));
   });
-    socket.on('edit message', async ({ room, msgId, newText }) => {
-    if (!socket.user || !room || !msgId || !newText) return;
-    const userEmail = socket.user.email;
-    const cleanText = newText.trim();
-    if (!cleanText) return;
-
-    const targetMem = (memHistory[room] || new Array()).find(m => m.msgId === msgId && m.fromEmail === userEmail);
-    if (targetMem) {
-      targetMem.text = cleanText;
-      targetMem.edited = true;
-    }
-
-    if (dbConnected) {
-      try {
-        await MessageModel.updateOne(
-          { msgId, fromEmail: userEmail },
-          { $set: { text: cleanText, edited: true } }
-        );
-      } catch (e) {}
-    }
-
-    if (room === 'global') io.emit('message edited', { room, msgId, newText: cleanText });
-    else {
-      const parts = room.split('__');
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message edited', { room, msgId, newText: cleanText });
-      }
-    }
-  });
-
-  socket.on('delete message', async ({ room, msgId }) => {
-    if (!socket.user || !room || !msgId) return;
-    const userEmail = socket.user.email;
-
-    if (memHistory[room]) {
-      memHistory[room] = memHistory[room].filter(m => !(m.msgId === msgId && m.fromEmail === userEmail));
-    }
-
-    if (dbConnected) {
-      try {
-        await MessageModel.deleteOne({ msgId, fromEmail: userEmail });
-      } catch (e) {}
-    }
-
-    if (room === 'global') io.emit('message deleted', { room, msgId });
-    else {
-      const parts = room.split('__');
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message deleted', { room, msgId });
-      }
-    }
-  });
-
 
   socket.on('react message', async ({ room, msgId, emoji }) => {
     if (!socket.user || !room || !msgId || !emoji) return;
@@ -285,6 +231,52 @@ io.on('connection', (socket) => {
       }
     }
   });
+  socket.on('edit message', async ({ room, msgId, newText }) => {
+    if (!socket.user || !room || !msgId || !newText) return;
+    const userEmail = socket.user.email;
+    const cleanText = newText.trim();
+    if (!cleanText) return;
+
+    const targetMem = (memHistory[room] || new Array()).find(m => m.msgId === msgId && m.fromEmail === userEmail);
+    if (targetMem) {
+      targetMem.text = cleanText;
+      targetMem.edited = true;
+    }
+
+    if (dbConnected) {
+      try {
+        await MessageModel.updateOne({ msgId, fromEmail: userEmail }, { $set: { text: cleanText, edited: true } });
+      } catch (e) {}
+    }
+
+    if (room === 'global') io.emit('message edited', { room, msgId, newText: cleanText });
+    else {
+      const parts = room.split('__');
+      for (const [id, u] of Object.entries(onlineSockets)) {
+        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message edited', { room, msgId, newText: cleanText });
+      }
+    }
+  });
+
+  socket.on('delete message', async ({ room, msgId }) => {
+    if (!socket.user || !room || !msgId) return;
+    const userEmail = socket.user.email;
+    if (memHistory[room]) {
+      memHistory[room] = memHistory[room].filter(m => !(m.msgId === msgId && m.fromEmail === userEmail));
+    }
+    if (dbConnected) {
+      try {
+        await MessageModel.deleteOne({ msgId, fromEmail: userEmail });
+      } catch (e) {}
+    }
+    if (room === 'global') io.emit('message deleted', { room, msgId });
+    else {
+      const parts = room.split('__');
+      for (const [id, u] of Object.entries(onlineSockets)) {
+        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message deleted', { room, msgId });
+      }
+    }
+  });
 
   socket.on('get private history', async (otherId) => {
     if (!socket.user || !otherId) return;
@@ -297,6 +289,32 @@ io.on('connection', (socket) => {
       } catch (e) {}
     }
     socket.emit('room history', { room: roomId, messages: memHistory[roomId] || new Array() });
+  });
+
+  socket.on('get chat contacts', async () => {
+    if (!socket.user) return;
+    const myEmail = socket.user.email.toLowerCase();
+    const contactEmails = new Set();
+
+    for (const roomKey of Object.keys(memHistory)) {
+      if (roomKey !== 'global' && roomKey.includes(myEmail) && (memHistory[roomKey] || new Array()).length > 0) {
+        roomKey.split('__').forEach(em => { if (em !== myEmail) contactEmails.add(em); });
+      }
+    }
+
+    if (dbConnected) {
+      try {
+        const myRooms = await MessageModel.distinct('room', {
+          $or: [{ fromEmail: myEmail }, { toEmail: myEmail }]
+        });
+        myRooms.forEach(r => {
+          if (r && r !== 'global') {
+            r.split('__').forEach(em => { if (em !== myEmail) contactEmails.add(em); });
+          }
+        });
+      } catch (e) {}
+    }
+    socket.emit('chat contacts', Array.from(contactEmails));
   });
 
   socket.on('disconnect', () => {

@@ -5,6 +5,9 @@ let currentUser = null;
 let activeTarget = 'global';
 const localStore = { global: new Array() };
 let typingTimeout = null;
+let allKnownUsers = new Array();
+let activeChatContacts = new Set();
+let textToForward = '';
 
 let deviceId = localStorage.getItem('chatDeviceId');
 if (!deviceId) {
@@ -124,6 +127,62 @@ socket.on('auth result', (res) => {
   document.getElementById('myNameTag').textContent = currentUser.name;
   loginOverlay.style.display = 'none';
 });
+window.closeForwardModal = function() {
+  document.getElementById('forwardOverlay').style.display = 'none';
+  textToForward = '';
+};
+
+window.openForwardModal = function(text) {
+  textToForward = text;
+  document.getElementById('forwardPreviewText').textContent = '"' + text + '"';
+  const listEl = document.getElementById('forwardContactsList');
+  listEl.innerHTML = '<p style="font-size:13px; color:var(--text-sub); text-align:center;">Loading contacts...</p>';
+  document.getElementById('forwardOverlay').style.display = 'flex';
+  socket.emit('get chat contacts');
+};
+
+socket.on('chat contacts', (contactEmails) => {
+  activeChatContacts = new Set(contactEmails.map(e => e.toLowerCase()));
+  const listEl = document.getElementById('forwardContactsList');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  const targets = new Array();
+  targets.push({ id: 'global', name: 'Global Messenger Room' });
+
+  allKnownUsers.forEach(u => {
+    if (u.id && u.id !== currentUser.email && activeChatContacts.has(u.id.toLowerCase())) {
+      targets.push({ id: u.id, name: u.name });
+    }
+  });
+
+  if (targets.length === 1) {
+    const note = document.createElement('p');
+    note.style.cssText = 'font-size:12px; color:var(--text-sub); padding:4px 2px;';
+    note.textContent = 'Wala ka pang ibang naka-chat na private user maliban sa Global Room.';
+    listEl.appendChild(note);
+  }
+
+  targets.forEach(t => {
+    const row = document.createElement('div');
+    row.className = 'fwd-contact-row';
+    row.innerHTML = `<span style="font-size:14px; font-weight:600;">${t.name}</span>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fwd-send-btn';
+    btn.textContent = 'Send ↪';
+    btn.onclick = () => {
+      if (!textToForward) return;
+      socket.emit('chat message', { toId: t.id, text: textToForward, forwarded: true });
+      btn.textContent = 'Sent ✓';
+      btn.disabled = true;
+      btn.style.background = '#31a24c';
+    };
+    row.appendChild(btn);
+    listEl.appendChild(row);
+  });
+});
+
 function getRoomId(e1, e2) {
   return [e1.toLowerCase(), e2.toLowerCase()].sort().join('__');
 }
@@ -135,7 +194,6 @@ function getInitials(name) {
 function safeId(str) {
   return str.replace(/[^a-z0-9]/gi, '_');
 }
-
 function removeTypingBubble() {
   const existing = document.getElementById('inChatTyping');
   if (existing) existing.remove();
@@ -178,6 +236,7 @@ function setBubbleText(bubbleEl, text, isEdited) {
     bubbleEl.appendChild(tag);
   }
 }
+
 function renderMessageBubble(msg) {
   removeTypingBubble();
   const isMe = currentUser && msg.fromEmail && msg.fromEmail.toLowerCase() === currentUser.email;
@@ -191,6 +250,14 @@ function renderMessageBubble(msg) {
   const nameLabel = document.createElement('div');
   nameLabel.className = 'sender-name';
   nameLabel.textContent = (isMe ? 'You' : msg.fromName) + ' · ' + msg.time;
+  wrap.appendChild(nameLabel);
+
+  if (msg.forwarded) {
+    const fwdTag = document.createElement('div');
+    fwdTag.className = 'fwd-label';
+    fwdTag.textContent = '↪ Forwarded';
+    wrap.appendChild(fwdTag);
+  }
 
   const bubbleRow = document.createElement('div');
   bubbleRow.className = 'bubble-row';
@@ -238,6 +305,18 @@ function renderMessageBubble(msg) {
 
   bubbleRow.appendChild(bubble);
   bubbleRow.appendChild(picker);
+
+  const fwdBtn = document.createElement('button');
+  fwdBtn.type = 'button';
+  fwdBtn.className = 'fwd-btn';
+  fwdBtn.title = 'Forward message';
+  fwdBtn.textContent = '↪';
+  fwdBtn.onclick = (e) => {
+    e.stopPropagation();
+    const latestTxt = (localStore[roomKey] || new Array()).find(m => m.msgId === msgId)?.text || msg.text;
+    window.openForwardModal(latestTxt);
+  };
+  bubbleRow.appendChild(fwdBtn);
 
   if (isMe && !msgId.startsWith('legacy_')) {
     const dotsWrap = document.createElement('div');
@@ -294,7 +373,6 @@ function renderMessageBubble(msg) {
   pills.id = 'rx-' + msgId;
   pills.innerHTML = formatReactionBadges(msg.reactions);
 
-  wrap.appendChild(nameLabel);
   wrap.appendChild(bubbleRow);
   wrap.appendChild(pills);
   messagesArea.appendChild(wrap);
@@ -338,6 +416,7 @@ window.openChat = function(targetId, displayName, initials, color) {
 };
 
 socket.on('users update', (usersList) => {
+  allKnownUsers = usersList;
   if (!currentUser) return;
   const others = usersList.filter(u => u.id && u.id !== currentUser.email);
   onlineUsersList.innerHTML = '';
