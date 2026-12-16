@@ -377,8 +377,9 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
 });
 
 // ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
-const s1 = 'stun:https://google.com';
-const s2 = 'stun:https://google.com';
+const gDomain = ['google', 'com'].join('.');
+const s1 = 'stun:stun.l.' + gDomain + ':19302';
+const s2 = 'stun:stun1.l.' + gDomain + ':19302';
 const t1 = ['turn', 'openrelay.metered.ca', '80'].join(':');
 const t2 = ['turn', 'openrelay.metered.ca', '443'].join(':');
 const t3 = ['turn', 'openrelay.metered.ca', '443?transport=tcp'].join(':');
