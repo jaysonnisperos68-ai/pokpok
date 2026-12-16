@@ -37,7 +37,7 @@ body { background:var(--bg-main); height:100dvh; display:flex; overflow:hidden; 
 .msg-wrap.sent { align-self:flex-end; align-items:flex-end; }
 .msg-wrap.received { align-self:flex-start; align-items:flex-start; }
 .sender-name { font-size:11px; color:var(--text-sub); margin-bottom:3px; padding:0 6px; }
-.msg { padding:10px 14px; border-radius:18px; font-size:15px; line-height:1.4; word-break:break-word; user-select:none; -webkit-user-select:none; }
+.msg { padding:10px 14px; border-radius:18px; font-size:15px; line-height:1.4; word-break:break-word; user-select:none; -webkit-user-select:none; cursor:pointer; }
 .sent .msg { background:#0084ff; color:#fff; border-bottom-right-radius:4px; }
 .received .msg { background:var(--bg-received); color:var(--text-main); border-bottom-left-radius:4px; }
 .input-bar { padding:10px 12px; border-top:1px solid var(--border-color); display:flex; gap:8px; background:var(--bg-main); flex-shrink:0; }
@@ -68,6 +68,8 @@ body { background:var(--bg-main); height:100dvh; display:flex; overflow:hidden; 
 .msg-wrap.show-picker .react-picker { display:flex; }
 .react-opt { background:none; border:none; font-size:18px; cursor:pointer; padding:2px 4px; transition:transform 0.1s; }
 .react-opt:hover { transform:scale(1.25); }
+.msg-actions { display:none; align-items:center; gap:2px; }
+.msg-wrap.show-actions .msg-actions { display:flex; }
 .dots-wrap { position:relative; display:flex; align-items:center; }
 .dots-btn,.fwd-btn { background:none; border:none; color:var(--text-sub); font-size:17px; font-weight:bold; cursor:pointer; padding:4px 6px; border-radius:50%; line-height:1; }
 .dots-btn:hover,.fwd-btn:hover { background:var(--bg-hover); color:#0084ff; }
@@ -83,18 +85,15 @@ body { background:var(--bg-main); height:100dvh; display:flex; overflow:hidden; 
 .fwd-send-btn { background:#0084ff; color:#fff; border:none; padding:6px 14px; border-radius:16px; font-size:12px; font-weight:600; cursor:pointer; }
 .reaction-pills { display:flex; gap:4px; margin-top:3px; flex-wrap:wrap; }
 .reaction-pill { background:var(--bg-input); border:1px solid var(--border-color); border-radius:12px; padding:1px 7px; font-size:12px; color:var(--text-main); }
-@media (max-width:768px) { .nav-rail,.info-panel{display:none;} .chats-panel{width:100%;border-right:none;} .conversation-panel{display:none;} body.mobile-chat-open .chats-panel{display:none;} body.mobile-chat-open .conversation-panel{display:flex;} .back-btn{display:block;} }
 .seen-status { display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:4px; padding:0 2px; }
 .seen-mini-avatar { width:16px; height:16px; border-radius:50%; background:#31a24c; color:#fff; font-size:9px; font-weight:bold; display:inline-flex; justify-content:center; align-items:center; overflow:hidden; border:1px solid var(--bg-main); }
 .seen-mini-avatar img { width:100%; height:100%; object-fit:cover; border-radius:50%; display:block; }
-.msg-actions { display:none; align-items:center; gap:2px; }
-.msg-wrap.show-actions .msg-actions { display:flex; }
-.msg { cursor:pointer; }
 .photo-viewer-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.85); display:flex; justify-content:center; align-items:center; z-index:1100; padding:16px; }
 .photo-viewer-box { display:flex; flex-direction:column; align-items:center; gap:14px; max-width:92vw; max-height:90vh; }
 .photo-viewer-top { width:100%; display:flex; justify-content:space-between; align-items:center; color:#ffffff; font-size:16px; font-weight:600; gap:20px; }
 .photo-close-btn { background:rgba(255,255,255,0.18); border:none; color:#ffffff; width:34px; height:34px; border-radius:50%; font-size:18px; cursor:pointer; display:flex; justify-content:center; align-items:center; }
 .photo-viewer-body { display:flex; justify-content:center; align-items:center; }
-.photo-viewer-body img { width:min(420px, 85vw); height:min(420px, 70vh); object-fit:cover; border-radius:16px; box-shadow:0 8px 30px rgba(0,0,0,0.5); }
+.photo-viewer-body img { max-width:90vw; max-height:78vh; width:auto; height:auto; min-width:280px; object-fit:contain; image-rendering:high-quality; border-radius:16px; box-shadow:0 8px 30px rgba(0,0,0,0.5); }
 .photo-fallback-circle { width:220px; height:220px; border-radius:50%; background:#0084ff; color:#ffffff; font-size:64px; font-weight:bold; display:flex; justify-content:center; align-items:center; }
 .photo-change-btn { background:#0084ff; color:#ffffff; border:none; padding:10px 18px; border-radius:20px; font-size:14px; font-weight:600; cursor:pointer; }
+@media (max-width:768px) { .nav-rail,.info-panel{display:none;} .chats-panel{width:100%;border-right:none;} .conversation-panel{display:none;} body.mobile-chat-open .chats-panel{display:none;} body.mobile-chat-open .conversation-panel{display:flex;} .back-btn{display:block;} }
