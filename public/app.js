@@ -156,7 +156,6 @@ function createPeerConnection(targetEmail) {
 
   return pc;
 }
-
 window.startCall = async function(callType) {
   if (!currentUser || activeTarget === 'global') return;
   const targetUser = allKnownUsers.find(u => u.id === activeTarget);
@@ -194,11 +193,7 @@ window.startCall = async function(callType) {
   const offer = await peerConnection.createOffer();
   await peerConnection.setLocalDescription(offer);
 
-  socket.emit('call user', {
-    toEmail: currentCallPeer,
-    offer,
-    callType
-  });
+  socket.emit('call user', { toEmail: currentCallPeer, offer, callType });
 };
 
 window.acceptIncomingCall = async function() {
