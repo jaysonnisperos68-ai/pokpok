@@ -91,18 +91,22 @@ body { background: var(--bg-main); height: 100dvh; display: flex; overflow: hidd
   0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
   30% { transform: translateY(-4px); opacity: 1; }
 }
-.bubble-row { display: flex; align-items: center; gap: 6px; position: relative; }
+.msg { user-select: none; -webkit-user-select: none; }
+.bubble-row { display: flex; align-items: center; gap: 4px; position: relative; }
 .sent .bubble-row { flex-direction: row-reverse; }
-.react-picker { display: none; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 20px; padding: 3px 6px; gap: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
-.msg-wrap:hover .react-picker, .msg-wrap.show-picker .react-picker { display: flex; }
-.react-opt { background: none; border: none; font-size: 15px; cursor: pointer; padding: 2px 4px; border-radius: 50%; transition: transform 0.1s; }
+.react-picker { display: none; position: absolute; bottom: 105%; left: 0; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 20px; padding: 4px 8px; gap: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); z-index: 20; }
+.sent .react-picker { left: auto; right: 0; }
+.msg-wrap.show-picker .react-picker { display: flex; }
+.react-opt { background: none; border: none; font-size: 18px; cursor: pointer; padding: 2px 4px; transition: transform 0.1s; }
 .react-opt:hover { transform: scale(1.25); }
-.reaction-pills { display: flex; gap: 4px; margin-top: 3px; flex-wrap: wrap; }
-.reaction-pill { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 12px; padding: 1px 7px; font-size: 12px; color: var(--text-main); }
-.bubble-row { display: flex; align-items: center; gap: 6px; position: relative; }
-.sent .bubble-row { flex-direction: row-reverse; }
-.react-picker { display: none; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 20px; padding: 4px 8px; gap: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); z-index: 10; }
-.msg-wrap:hover .react-picker, .msg-wrap.show-picker .react-picker { display: flex; }
-.react-opt { background: none; border: none; font-size: 16px; cursor: pointer; padding: 2px 4px; }
+.dots-wrap { position: relative; display: flex; align-items: center; }
+.dots-btn { background: none; border: none; color: var(--text-sub); font-size: 18px; font-weight: bold; cursor: pointer; padding: 4px 6px; border-radius: 50%; line-height: 1; }
+.dots-btn:hover { background: var(--bg-hover); color: var(--text-main); }
+.dots-menu { display: none; position: absolute; top: 100%; right: 0; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); z-index: 25; min-width: 105px; overflow: hidden; }
+.dots-wrap.open .dots-menu { display: flex; flex-direction: column; }
+.dots-menu button { background: none; border: none; color: var(--text-main); padding: 9px 12px; text-align: left; font-size: 13px; cursor: pointer; }
+.dots-menu button:hover { background: var(--bg-hover); }
+.dots-menu button.del-opt { color: #ef4444; }
+.edited-tag { font-size: 10px; opacity: 0.75; margin-left: 4px; font-style: italic; }
 .reaction-pills { display: flex; gap: 4px; margin-top: 3px; flex-wrap: wrap; }
 .reaction-pill { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 12px; padding: 1px 7px; font-size: 12px; color: var(--text-main); }

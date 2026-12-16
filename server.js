@@ -198,6 +198,59 @@ io.on('connection', (socket) => {
     memHistory[roomId].push(msgData);
     if (dbConnected) MessageModel.create(msgData).catch((e) => console.error('DB save msg error:', e.message));
   });
+    socket.on('edit message', async ({ room, msgId, newText }) => {
+    if (!socket.user || !room || !msgId || !newText) return;
+    const userEmail = socket.user.email;
+    const cleanText = newText.trim();
+    if (!cleanText) return;
+
+    const targetMem = (memHistory[room] || new Array()).find(m => m.msgId === msgId && m.fromEmail === userEmail);
+    if (targetMem) {
+      targetMem.text = cleanText;
+      targetMem.edited = true;
+    }
+
+    if (dbConnected) {
+      try {
+        await MessageModel.updateOne(
+          { msgId, fromEmail: userEmail },
+          { $set: { text: cleanText, edited: true } }
+        );
+      } catch (e) {}
+    }
+
+    if (room === 'global') io.emit('message edited', { room, msgId, newText: cleanText });
+    else {
+      const parts = room.split('__');
+      for (const [id, u] of Object.entries(onlineSockets)) {
+        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message edited', { room, msgId, newText: cleanText });
+      }
+    }
+  });
+
+  socket.on('delete message', async ({ room, msgId }) => {
+    if (!socket.user || !room || !msgId) return;
+    const userEmail = socket.user.email;
+
+    if (memHistory[room]) {
+      memHistory[room] = memHistory[room].filter(m => !(m.msgId === msgId && m.fromEmail === userEmail));
+    }
+
+    if (dbConnected) {
+      try {
+        await MessageModel.deleteOne({ msgId, fromEmail: userEmail });
+      } catch (e) {}
+    }
+
+    if (room === 'global') io.emit('message deleted', { room, msgId });
+    else {
+      const parts = room.split('__');
+      for (const [id, u] of Object.entries(onlineSockets)) {
+        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message deleted', { room, msgId });
+      }
+    }
+  });
+
 
   socket.on('react message', async ({ room, msgId, emoji }) => {
     if (!socket.user || !room || !msgId || !emoji) return;

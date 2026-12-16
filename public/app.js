@@ -40,7 +40,6 @@ function playNotificationSound() {
     osc.stop(ctx.currentTime + 0.25);
   } catch (e) {}
 }
-
 if (localStorage.getItem('darkMode') === 'true') {
   document.body.classList.add('dark-mode');
 }
@@ -79,6 +78,11 @@ window.logoutAccount = function() {
   authError.textContent = '';
   loginOverlay.style.display = 'flex';
 };
+
+document.addEventListener('click', () => {
+  document.querySelectorAll('.msg-wrap.show-picker').forEach(el => el.classList.remove('show-picker'));
+  document.querySelectorAll('.dots-wrap.open').forEach(el => el.classList.remove('open'));
+});
 
 loginForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -165,10 +169,15 @@ function formatReactionBadges(reactionsObj) {
     .join('');
 }
 
-function sendReaction(room, msgId, emoji) {
-  socket.emit('react message', { room, msgId, emoji });
+function setBubbleText(bubbleEl, text, isEdited) {
+  bubbleEl.textContent = text;
+  if (isEdited) {
+    const tag = document.createElement('span');
+    tag.className = 'edited-tag';
+    tag.textContent = '(edited)';
+    bubbleEl.appendChild(tag);
+  }
 }
-
 function renderMessageBubble(msg) {
   removeTypingBubble();
   const isMe = currentUser && msg.fromEmail && msg.fromEmail.toLowerCase() === currentUser.email;
@@ -188,8 +197,29 @@ function renderMessageBubble(msg) {
 
   const bubble = document.createElement('div');
   bubble.className = 'msg';
-  bubble.textContent = msg.text;
-  bubble.onclick = () => wrap.classList.toggle('show-picker');
+  bubble.id = 'msg-' + msgId;
+  setBubbleText(bubble, msg.text, msg.edited);
+
+  let pressTimer = null;
+  const startPress = () => {
+    pressTimer = setTimeout(() => {
+      document.querySelectorAll('.msg-wrap.show-picker').forEach(el => el.classList.remove('show-picker'));
+      wrap.classList.add('show-picker');
+    }, 450);
+  };
+  const cancelPress = () => clearTimeout(pressTimer);
+
+  bubble.addEventListener('touchstart', startPress, { passive: true });
+  bubble.addEventListener('touchend', cancelPress);
+  bubble.addEventListener('touchmove', cancelPress);
+  bubble.addEventListener('mousedown', startPress);
+  bubble.addEventListener('mouseup', cancelPress);
+  bubble.addEventListener('mouseleave', cancelPress);
+  bubble.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    wrap.classList.add('show-picker');
+  });
+  bubble.addEventListener('click', (e) => e.stopPropagation());
 
   const picker = document.createElement('div');
   picker.className = 'react-picker';
@@ -201,25 +231,75 @@ function renderMessageBubble(msg) {
     btn.onclick = (e) => {
       e.stopPropagation();
       wrap.classList.remove('show-picker');
-      sendReaction(roomKey, msgId, emoji);
+      socket.emit('react message', { room: roomKey, msgId, emoji });
     };
     picker.appendChild(btn);
   });
+
+  bubbleRow.appendChild(bubble);
+  bubbleRow.appendChild(picker);
+
+  if (isMe && !msgId.startsWith('legacy_')) {
+    const dotsWrap = document.createElement('div');
+    dotsWrap.className = 'dots-wrap';
+
+    const dotsBtn = document.createElement('button');
+    dotsBtn.type = 'button';
+    dotsBtn.className = 'dots-btn';
+    dotsBtn.textContent = '⋮';
+    dotsBtn.onclick = (e) => {
+      e.stopPropagation();
+      const wasOpen = dotsWrap.classList.contains('open');
+      document.querySelectorAll('.dots-wrap.open').forEach(el => el.classList.remove('open'));
+      if (!wasOpen) dotsWrap.classList.add('open');
+    };
+
+    const menu = document.createElement('div');
+    menu.className = 'dots-menu';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.textContent = '✏️ Edit';
+    editBtn.onclick = (e) => {
+      e.stopPropagation();
+      dotsWrap.classList.remove('open');
+      const currentTxt = (localStore[roomKey] || new Array()).find(m => m.msgId === msgId)?.text || msg.text;
+      const updated = prompt('Edit message:', currentTxt);
+      if (updated && updated.trim() && updated.trim() !== currentTxt) {
+        socket.emit('edit message', { room: roomKey, msgId, newText: updated.trim() });
+      }
+    };
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'del-opt';
+    delBtn.textContent = '🗑️ Delete';
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      dotsWrap.classList.remove('open');
+      if (confirm('Burahin ang message na ito?')) {
+        socket.emit('delete message', { room: roomKey, msgId });
+      }
+    };
+
+    menu.appendChild(editBtn);
+    menu.appendChild(delBtn);
+    dotsWrap.appendChild(dotsBtn);
+    dotsWrap.appendChild(menu);
+    bubbleRow.appendChild(dotsWrap);
+  }
 
   const pills = document.createElement('div');
   pills.className = 'reaction-pills';
   pills.id = 'rx-' + msgId;
   pills.innerHTML = formatReactionBadges(msg.reactions);
 
-  bubbleRow.appendChild(bubble);
-  bubbleRow.appendChild(picker);
   wrap.appendChild(nameLabel);
   wrap.appendChild(bubbleRow);
   wrap.appendChild(pills);
   messagesArea.appendChild(wrap);
   messagesArea.scrollTop = messagesArea.scrollHeight;
 }
-
 function renderActiveRoom() {
   messagesArea.innerHTML = '';
   if (!currentUser) return;
@@ -313,6 +393,24 @@ socket.on('message reacted', ({ room, msgId, reactions }) => {
   if (target) target.reactions = reactions;
   const pillsEl = document.getElementById('rx-' + msgId);
   if (pillsEl) pillsEl.innerHTML = formatReactionBadges(reactions);
+});
+
+socket.on('message edited', ({ room, msgId, newText }) => {
+  const target = (localStore[room] || new Array()).find(m => m.msgId === msgId);
+  if (target) {
+    target.text = newText;
+    target.edited = true;
+  }
+  const bubbleEl = document.getElementById('msg-' + msgId);
+  if (bubbleEl) setBubbleText(bubbleEl, newText, true);
+});
+
+socket.on('message deleted', ({ room, msgId }) => {
+  if (localStore[room]) {
+    localStore[room] = localStore[room].filter(m => m.msgId !== msgId);
+  }
+  const wrapEl = document.getElementById('wrap-' + msgId);
+  if (wrapEl) wrapEl.remove();
 });
 
 socket.on('chat message', ({ room, message }) => {
