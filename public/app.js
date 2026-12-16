@@ -6,6 +6,12 @@ let activeTarget = 'global';
 const localStore = { global: new Array() };
 let typingTimeout = null;
 
+let deviceId = localStorage.getItem('chatDeviceId');
+if (!deviceId) {
+  deviceId = 'dev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+  localStorage.setItem('chatDeviceId', deviceId);
+}
+
 const loginOverlay = document.getElementById('loginOverlay');
 const loginForm = document.getElementById('loginForm');
 const nameInput = document.getElementById('nameInput');
@@ -34,6 +40,7 @@ function playNotificationSound() {
     osc.stop(ctx.currentTime + 0.25);
   } catch (e) {}
 }
+
 if (localStorage.getItem('darkMode') === 'true') {
   document.body.classList.add('dark-mode');
 }
@@ -72,6 +79,7 @@ window.logoutAccount = function() {
   authError.textContent = '';
   loginOverlay.style.display = 'flex';
 };
+
 loginForm.addEventListener('submit', (e) => {
   e.preventDefault();
   authError.textContent = '';
@@ -79,7 +87,8 @@ loginForm.addEventListener('submit', (e) => {
     mode: authMode,
     email: emailInput.value.trim().toLowerCase(),
     password: passwordInput.value.trim(),
-    name: nameInput.value.trim()
+    name: nameInput.value.trim(),
+    deviceId
   });
 });
 
@@ -88,7 +97,7 @@ socket.on('connect', () => {
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
-      socket.emit('auth', { mode: 'login', email: parsed.email, password: parsed.password });
+      socket.emit('auth', { mode: 'login', email: parsed.email, password: parsed.password, deviceId });
     } catch (e) {}
   }
 });
@@ -111,7 +120,6 @@ socket.on('auth result', (res) => {
   document.getElementById('myNameTag').textContent = currentUser.name;
   loginOverlay.style.display = 'none';
 });
-
 function getRoomId(e1, e2) {
   return [e1.toLowerCase(), e2.toLowerCase()].sort().join('__');
 }
@@ -123,6 +131,7 @@ function getInitials(name) {
 function safeId(str) {
   return str.replace(/[^a-z0-9]/gi, '_');
 }
+
 function removeTypingBubble() {
   const existing = document.getElementById('inChatTyping');
   if (existing) existing.remove();
@@ -210,6 +219,7 @@ function renderMessageBubble(msg) {
   messagesArea.appendChild(wrap);
   messagesArea.scrollTop = messagesArea.scrollHeight;
 }
+
 function renderActiveRoom() {
   messagesArea.innerHTML = '';
   if (!currentUser) return;

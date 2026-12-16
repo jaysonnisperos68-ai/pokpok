@@ -34,6 +34,7 @@ const messageSchema = new mongoose.Schema({
 
 const UserModel = mongoose.model('User', userSchema);
 const MessageModel = mongoose.model('Message', messageSchema);
+
 const MONGO_URI = process.env.MONGO_URI || '';
 let dbConnected = false;
 
@@ -61,15 +62,20 @@ function getRoomId(email1, email2) {
   return [email1.toLowerCase(), email2.toLowerCase()].sort().join('__');
 }
 
-function isEmailAlreadyLoggedIn(email, currentSocketId) {
+function isEmailAlreadyLoggedIn(email, currentSocketId, deviceId) {
   const target = email.toLowerCase();
   for (const [id, u] of Object.entries(onlineSockets)) {
     if (id !== currentSocketId && u.email.toLowerCase() === target) {
+      if (deviceId && u.deviceId === deviceId) {
+        delete onlineSockets[id];
+        return false;
+      }
       return true;
     }
   }
   return false;
 }
+
 async function broadcastUsers() {
   const activeEmails = new Set(Object.values(onlineSockets).map(u => u.email.toLowerCase()));
   let allUsers = Array.from(memUsers.values());
@@ -95,9 +101,8 @@ async function broadcastUsers() {
   }
   io.emit('users update', list);
 }
-
 io.on('connection', (socket) => {
-  socket.on('auth', async ({ mode, email, password, name }) => {
+  socket.on('auth', async ({ mode, email, password, name, deviceId }) => {
     const cleanEmail = (email || '').trim().toLowerCase();
     const cleanPass = (password || '').trim();
     const cleanName = (name || '').trim();
@@ -105,11 +110,12 @@ io.on('connection', (socket) => {
     if (!cleanEmail || !cleanPass) {
       return socket.emit('auth result', { ok: false, error: 'Ilagay ang email at password.' });
     }
-    if (isEmailAlreadyLoggedIn(cleanEmail, socket.id)) {
+    if (isEmailAlreadyLoggedIn(cleanEmail, socket.id, deviceId)) {
       return socket.emit('auth result', { ok: false, error: 'Naka-log in na ang account na ito sa ibang device.' });
     }
 
     const pwHash = hashPassword(cleanPass);
+
     if (dbConnected) {
       try {
         const existing = await UserModel.findOne({ email: cleanEmail });
@@ -117,11 +123,11 @@ io.on('connection', (socket) => {
           if (!cleanName) return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
           if (existing) return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito.' });
           await UserModel.create({ email: cleanEmail, name: cleanName, passwordHash: pwHash });
-          socket.user = { email: cleanEmail, name: cleanName };
+          socket.user = { email: cleanEmail, name: cleanName, deviceId };
         } else {
           if (!existing) return socket.emit('auth result', { ok: false, error: 'Walang account sa email na ito.' });
           if (existing.passwordHash !== pwHash) return socket.emit('auth result', { ok: false, error: 'Maling password.' });
-          socket.user = { email: cleanEmail, name: existing.name };
+          socket.user = { email: cleanEmail, name: existing.name, deviceId };
         }
 
         onlineSockets[socket.id] = socket.user;
@@ -140,10 +146,10 @@ io.on('connection', (socket) => {
       if (!cleanName) return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
       if (existingMem) return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito.' });
       memUsers.set(cleanEmail, { email: cleanEmail, name: cleanName, passwordHash: pwHash });
-      socket.user = { email: cleanEmail, name: cleanName };
+      socket.user = { email: cleanEmail, name: cleanName, deviceId };
     } else {
       if (!existingMem || existingMem.passwordHash !== pwHash) return socket.emit('auth result', { ok: false, error: 'Maling email o password.' });
-      socket.user = { email: cleanEmail, name: existingMem.name };
+      socket.user = { email: cleanEmail, name: existingMem.name, deviceId };
     }
 
     onlineSockets[socket.id] = socket.user;
@@ -157,6 +163,7 @@ io.on('connection', (socket) => {
     socket.user = null;
     broadcastUsers();
   });
+
   socket.on('typing', ({ toId, isTyping }) => {
     if (!socket.user) return;
     if (toId === 'global') {
