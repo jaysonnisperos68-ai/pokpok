@@ -53,6 +53,39 @@ function renderAvatarContent(el, name, avatarUrl) {
   }
 }
 
+window.openPhotoViewer = function(name, avatarUrl, canChange) {
+  document.getElementById('photoViewerTitle').textContent = name || 'Profile Photo';
+  const bodyEl = document.getElementById('photoViewerBody');
+  if (avatarUrl) {
+    bodyEl.innerHTML = `<img src="${avatarUrl}" alt="${name}">`;
+  } else {
+    const initials = (name || '?').slice(0, 2).toUpperCase();
+    bodyEl.innerHTML = `<div class="photo-fallback-circle">${initials}</div>`;
+  }
+  document.getElementById('photoChangeBtn').style.display = canChange ? 'inline-block' : 'none';
+  document.getElementById('photoViewerOverlay').style.display = 'flex';
+};
+
+window.closePhotoViewer = function() {
+  document.getElementById('photoViewerOverlay').style.display = 'none';
+};
+
+window.viewMyAvatar = function() {
+  if (!currentUser) return;
+  window.openPhotoViewer(currentUser.name, currentUser.avatar || '', true);
+};
+
+window.viewActiveChatAvatar = function() {
+  if (activeTarget === 'global') {
+    window.openPhotoViewer('Global Messenger Room', '', false);
+    return;
+  }
+  const targetUser = allKnownUsers.find(u => u.id === activeTarget);
+  if (targetUser) {
+    window.openPhotoViewer(targetUser.name, targetUser.avatar || '', false);
+  }
+};
+
 window.triggerAvatarUpload = function() {
   if (!currentUser) return;
   avatarFileInput.click();
@@ -66,15 +99,16 @@ avatarFileInput.addEventListener('change', (e) => {
     const img = new Image();
     img.onload = () => {
       const canvas = document.createElement('canvas');
-      canvas.width = 150;
-      canvas.height = 150;
+      canvas.width = 600;
+      canvas.height = 600;
       const ctx = canvas.getContext('2d');
       const minSide = Math.min(img.width, img.height);
       const sx = (img.width - minSide) / 2;
       const sy = (img.height - minSide) / 2;
-      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 150, 150);
-      const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 600, 600);
+      const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.9);
       socket.emit('update avatar', compressedDataUrl);
+      window.closePhotoViewer();
     };
     img.src = ev.target.result;
   };
@@ -372,7 +406,6 @@ function renderMessageBubble(msg) {
     wrap.classList.add('show-picker');
   });
 
-  // Single click/tap sa bubble para ilabas o itago ang 3-dots (⋮) at Forward arrow (↪)
   bubble.addEventListener('click', (e) => {
     e.stopPropagation();
     if (longPressed) {

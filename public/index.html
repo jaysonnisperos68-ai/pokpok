@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -37,8 +37,19 @@
     </div>
   </div>
 
+  <div class="photo-viewer-overlay" id="photoViewerOverlay" style="display:none;" onclick="closePhotoViewer()">
+    <div class="photo-viewer-box" onclick="event.stopPropagation()">
+      <div class="photo-viewer-top">
+        <span id="photoViewerTitle">Profile Photo</span>
+        <button type="button" class="photo-close-btn" onclick="closePhotoViewer()">✕</button>
+      </div>
+      <div class="photo-viewer-body" id="photoViewerBody"></div>
+      <button type="button" class="photo-change-btn" id="photoChangeBtn" style="display:none;" onclick="triggerAvatarUpload()">📷 Change Profile Picture</button>
+    </div>
+  </div>
+
   <div class="nav-rail">
-    <div class="my-avatar-btn" id="railMyAvatar" onclick="triggerAvatarUpload()" title="Palitan ang Profile Picture">?</div>
+    <div class="my-avatar-btn" id="railMyAvatar" onclick="viewMyAvatar()" title="View / Change Profile Picture">?</div>
     <div class="nav-icon active">💬</div>
     <div class="nav-icon" onclick="logoutAccount()" title="Log Out">🚪</div>
     <div class="nav-icon nav-bottom" onclick="toggleDarkMode()" title="Dark Mode">🌓</div>
@@ -47,7 +58,7 @@
   <div class="chats-panel">
     <div class="chats-header">
       <div style="display:flex; align-items:center; gap:10px;">
-        <div class="my-avatar-btn" id="headerMyAvatar" onclick="triggerAvatarUpload()" title="Palitan ang Profile Picture">?</div>
+        <div class="my-avatar-btn" id="headerMyAvatar" onclick="viewMyAvatar()" title="View / Change Profile Picture">?</div>
         <h2>Chats</h2>
       </div>
       <div class="header-controls">
@@ -79,7 +90,7 @@
     <div class="conv-header">
       <div class="conv-left">
         <button class="back-btn" onclick="document.body.classList.remove('mobile-chat-open')">←</button>
-        <div class="avatar" id="headerAvatar">GC</div>
+        <div class="avatar" id="headerAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer;" title="View Profile Picture">GC</div>
         <div>
           <h3 id="headerName">Global Messenger Room</h3>
           <span id="headerStatus">● Public Room</span>
@@ -97,12 +108,12 @@
   </div>
 
   <div class="info-panel">
-    <div class="avatar" id="infoAvatar">GC</div>
+    <div class="avatar" id="infoAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer;" title="View Profile Picture">GC</div>
     <h3 id="infoName">Global Messenger Room</h3>
     <p id="infoDesc" style="font-size:13px; color:var(--text-sub); margin-top:4px;">Lahat ng online ay kasali sa room na ito.</p>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>
