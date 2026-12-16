@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -92,16 +92,17 @@
         <button class="back-btn" onclick="document.body.classList.remove('mobile-chat-open')">←</button>
         <div class="avatar" id="headerAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer;" title="View Profile Picture">GC</div>
         <div>
-          <h3 id="headerName">Global Messenger Room</h3>
-          <span id="headerStatus">● Public Room</span>
+          <h3 id="headerName">● 1 Online</h3>
+          <span id="headerStatus" style="display:none;"></span>
         </div>
       </div>
+      <button class="theme-btn" onclick="toggleDarkMode()">🌓</button>
+    </div>
 
-      <div class="conv-center">
+    <div class="globe-bar-wrap">
+      <div class="globe-pill-bar">
         <div class="globe-status" id="globeStatusIcon" title="1 Online">🌐</div>
       </div>
-
-      <button class="theme-btn" onclick="toggleDarkMode()">🌓</button>
     </div>
 
     <div class="messages-area" id="messagesArea"></div>
@@ -119,6 +120,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=20"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>

@@ -96,8 +96,8 @@ body { background:var(--bg-main); height:100dvh; display:flex; overflow:hidden; 
 .photo-viewer-body img { max-width:90vw; max-height:78vh; width:auto; height:auto; min-width:280px; object-fit:contain; image-rendering:high-quality; border-radius:16px; box-shadow:0 8px 30px rgba(0,0,0,0.5); }
 .photo-fallback-circle { width:220px; height:220px; border-radius:50%; background:#0084ff; color:#ffffff; font-size:64px; font-weight:bold; display:flex; justify-content:center; align-items:center; }
 .photo-change-btn { background:#0084ff; color:#ffffff; border:none; padding:10px 18px; border-radius:20px; font-size:14px; font-weight:600; cursor:pointer; }
+.globe-bar-wrap { display:flex; justify-content:center; padding:8px 16px 2px; flex-shrink:0; }
+.globe-pill-bar { width:110px; height:34px; border-radius:17px; background:var(--bg-input); border:1px solid var(--border-color); display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.08); }
+.globe-status { font-size:21px; filter:grayscale(100%); opacity:0.32; transition:all 0.3s ease; user-select:none; cursor:default; line-height:1; }
+.globe-status.lit { filter:sepia(100%) saturate(700%) hue-rotate(5deg) brightness(1.15) drop-shadow(0 0 6px #ffd700) drop-shadow(0 0 14px #f59e0b); opacity:1; transform:scale(1.12); }
 @media (max-width:768px) { .nav-rail,.info-panel{display:none;} .chats-panel{width:100%;border-right:none;} .conversation-panel{display:none;} body.mobile-chat-open .chats-panel{display:none;} body.mobile-chat-open .conversation-panel{display:flex;} .back-btn{display:block;} }
-.conv-header { position:relative; }
-.conv-center { position:absolute; left:50%; transform:translateX(-50%); display:flex; align-items:center; justify-content:center; pointer-events:auto; }
-.globe-status { font-size:24px; filter:grayscale(100%); opacity:0.35; transition:all 0.3s ease; user-select:none; cursor:default; }
-.globe-status.lit { filter:grayscale(0%) drop-shadow(0 0 8px #31a24c) drop-shadow(0 0 14px #0084ff); opacity:1; transform:scale(1.12); }

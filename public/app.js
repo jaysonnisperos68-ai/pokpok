@@ -550,8 +550,21 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
   const badgeEl = document.getElementById('badge-' + safeId(targetId));
   if (badgeEl) badgeEl.style.display = 'none';
 
-  document.getElementById('headerName').textContent = displayName;
-  document.getElementById('headerStatus').textContent = targetId === 'global' ? '● Public Room' : '● Private Chat';
+  const onlineCount = Math.max(1, allKnownUsers.filter(u => u.online).length);
+  const headerNameEl = document.getElementById('headerName');
+  const headerStatusEl = document.getElementById('headerStatus');
+
+  if (targetId === 'global') {
+    headerNameEl.textContent = `● ${onlineCount} Online`;
+    headerNameEl.style.color = '#31a24c';
+    headerStatusEl.style.display = 'none';
+  } else {
+    headerNameEl.textContent = displayName;
+    headerNameEl.style.color = '';
+    headerStatusEl.textContent = '● Private Chat';
+    headerStatusEl.style.display = 'inline';
+  }
+
   document.getElementById('infoName').textContent = displayName;
   document.getElementById('infoDesc').textContent = targetId === 'global'
     ? 'Lahat ng online ay kasali sa room na ito.'
@@ -571,12 +584,21 @@ window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
 socket.on('users update', (usersList) => {
   allKnownUsers = usersList;
 
-  // Iilaw ang Globe icon sa middle top kapag 2 o higit pa ang online
-  const onlineCount = usersList.filter(u => u.online).length;
+  const onlineCount = Math.max(1, usersList.filter(u => u.online).length);
   const globeEl = document.getElementById('globeStatusIcon');
   if (globeEl) {
     globeEl.classList.toggle('lit', onlineCount >= 2);
-    globeEl.title = onlineCount >= 2 ? `${onlineCount} Online` : '1 Online (Ikaw lang)';
+    globeEl.title = onlineCount >= 2 ? `${onlineCount} Online` : '1 Online';
+  }
+
+  if (activeTarget === 'global') {
+    const headerNameEl = document.getElementById('headerName');
+    const headerStatusEl = document.getElementById('headerStatus');
+    if (headerNameEl) {
+      headerNameEl.textContent = `● ${onlineCount} Online`;
+      headerNameEl.style.color = '#31a24c';
+    }
+    if (headerStatusEl) headerStatusEl.style.display = 'none';
   }
 
   if (!currentUser) return;
