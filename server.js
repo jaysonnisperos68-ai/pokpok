@@ -80,6 +80,18 @@ function isEmailAlreadyLoggedIn(email, currentSocketId, deviceId) {
   return false;
 }
 
+function emitToUser(targetEmail, eventName, payload) {
+  const target = (targetEmail || '').toLowerCase();
+  let count = 0;
+  for (const [id, u] of Object.entries(onlineSockets)) {
+    if (u.email.toLowerCase() === target) {
+      io.to(id).emit(eventName, payload);
+      count++;
+    }
+  }
+  return count > 0;
+}
+
 async function broadcastUsers() {
   const activeEmails = new Set(Object.values(onlineSockets).map(u => u.email.toLowerCase()));
   let allUsers = Array.from(memUsers.values());
@@ -182,54 +194,33 @@ io.on('connection', (socket) => {
     socket.user = null;
     broadcastUsers();
   });
-  // WebRTC Call & Video Call Signaling
   socket.on('call user', ({ toEmail, offer, callType }) => {
     if (!socket.user || !toEmail) return;
-    const target = toEmail.toLowerCase();
-    let sent = false;
-    for (const [id, u] of Object.entries(onlineSockets)) {
-      if (u.email.toLowerCase() === target) {
-        io.to(id).emit('incoming call', {
-          fromEmail: socket.user.email,
-          fromName: socket.user.name,
-          fromAvatar: socket.user.avatar || '',
-          offer,
-          callType
-        });
-        sent = true;
-      }
+    const delivered = emitToUser(toEmail, 'incoming call', {
+      fromEmail: socket.user.email,
+      fromName: socket.user.name,
+      fromAvatar: socket.user.avatar || '',
+      offer,
+      callType
+    });
+    if (!delivered) {
+      socket.emit('call unavailable', { reason: 'Offline ang kausap mo ngayon.' });
     }
-    if (!sent) socket.emit('call unavailable', { reason: 'Offline ang kausap mo ngayon.' });
   });
 
   socket.on('answer call', ({ toEmail, answer }) => {
     if (!socket.user || !toEmail) return;
-    const target = toEmail.toLowerCase();
-    for (const [id, u] of Object.entries(onlineSockets)) {
-      if (u.email.toLowerCase() === target) {
-        io.to(id).emit('call answered', { fromEmail: socket.user.email, answer });
-      }
-    }
+    emitToUser(toEmail, 'call answered', { fromEmail: socket.user.email, answer });
   });
 
   socket.on('ice candidate', ({ toEmail, candidate }) => {
     if (!socket.user || !toEmail || !candidate) return;
-    const target = toEmail.toLowerCase();
-    for (const [id, u] of Object.entries(onlineSockets)) {
-      if (u.email.toLowerCase() === target) {
-        io.to(id).emit('ice candidate', { fromEmail: socket.user.email, candidate });
-      }
-    }
+    emitToUser(toEmail, 'ice candidate', { fromEmail: socket.user.email, candidate });
   });
 
   socket.on('end call', ({ toEmail, reason }) => {
     if (!socket.user || !toEmail) return;
-    const target = toEmail.toLowerCase();
-    for (const [id, u] of Object.entries(onlineSockets)) {
-      if (u.email.toLowerCase() === target) {
-        io.to(id).emit('call ended', { fromEmail: socket.user.email, reason: reason || 'Call ended' });
-      }
-    }
+    emitToUser(toEmail, 'call ended', { fromEmail: socket.user.email, reason: reason || 'Call ended' });
   });
 
   socket.on('typing', ({ toId, isTyping }) => {
@@ -238,9 +229,7 @@ io.on('connection', (socket) => {
       socket.broadcast.emit('typing', { room: 'global', fromName: socket.user.name, isTyping });
     } else {
       const roomId = getRoomId(socket.user.email, toId);
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (u.email === toId.toLowerCase()) io.to(id).emit('typing', { room: roomId, fromName: socket.user.name, isTyping });
-      }
+      emitToUser(toId, 'typing', { room: roomId, fromName: socket.user.name, isTyping });
     }
   });
 
@@ -258,9 +247,8 @@ io.on('connection', (socket) => {
     if (targetId === 'global') {
       io.emit('chat message', { room: 'global', message: msgData });
     } else {
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (u.email === targetId || u.email === socket.user.email) io.to(id).emit('chat message', { room: roomId, message: msgData });
-      }
+      emitToUser(targetId, 'chat message', { room: roomId, message: msgData });
+      emitToUser(socket.user.email, 'chat message', { room: roomId, message: msgData });
     }
 
     if (!memHistory[roomId]) memHistory[roomId] = new Array();
@@ -292,12 +280,7 @@ io.on('connection', (socket) => {
     if (room === 'global') {
       io.emit('room seen', { room: 'global', viewerName, viewerEmail });
     } else {
-      const parts = room.split('__');
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (parts.includes(u.email.toLowerCase())) {
-          io.to(id).emit('room seen', { room, viewerName, viewerEmail });
-        }
-      }
+      room.split('__').forEach(em => emitToUser(em, 'room seen', { room, viewerName, viewerEmail }));
     }
   });
 
@@ -327,12 +310,7 @@ io.on('connection', (socket) => {
       } catch (e) {}
     }
     if (room === 'global') io.emit('message reacted', { room, msgId, reactions: updatedReactions });
-    else {
-      const parts = room.split('__');
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message reacted', { room, msgId, reactions: updatedReactions });
-      }
-    }
+    else room.split('__').forEach(em => emitToUser(em, 'message reacted', { room, msgId, reactions: updatedReactions }));
   });
 
   socket.on('edit message', async ({ room, msgId, newText }) => {
@@ -354,12 +332,7 @@ io.on('connection', (socket) => {
     }
 
     if (room === 'global') io.emit('message edited', { room, msgId, newText: cleanText });
-    else {
-      const parts = room.split('__');
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message edited', { room, msgId, newText: cleanText });
-      }
-    }
+    else room.split('__').forEach(em => emitToUser(em, 'message edited', { room, msgId, newText: cleanText }));
   });
 
   socket.on('delete message', async ({ room, msgId }) => {
@@ -374,12 +347,7 @@ io.on('connection', (socket) => {
       } catch (e) {}
     }
     if (room === 'global') io.emit('message deleted', { room, msgId });
-    else {
-      const parts = room.split('__');
-      for (const [id, u] of Object.entries(onlineSockets)) {
-        if (parts.includes(u.email.toLowerCase())) io.to(id).emit('message deleted', { room, msgId });
-      }
-    }
+    else room.split('__').forEach(em => emitToUser(em, 'message deleted', { room, msgId }));
   });
 
   socket.on('get private history', async (otherId) => {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -48,7 +48,6 @@
     </div>
   </div>
 
-  <!-- Incoming Call Pop-up -->
   <div class="login-overlay" id="incomingCallOverlay" style="display:none; z-index:9999;">
     <div class="login-card" style="align-items:center; text-align:center;">
       <div class="avatar" id="incomingCallerAvatar" style="width:72px; height:72px; font-size:26px;">?</div>
@@ -61,7 +60,6 @@
     </div>
   </div>
 
-  <!-- Active Voice / Video Call Full-Screen Overlay -->
   <div class="call-screen-overlay" id="activeCallOverlay" style="display:none; z-index:9998;">
     <video id="remoteVideo" autoplay playsinline></video>
     <video id="localVideo" autoplay playsinline muted></video>
@@ -141,6 +139,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=27"></script>
+  <script src="app.js?v=28"></script>
 </body>
 </html>

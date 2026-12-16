@@ -47,7 +47,6 @@ if (!deviceId) {
   deviceId = 'dev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
   localStorage.setItem('chatDeviceId', deviceId);
 }
-
 const loginOverlay = document.getElementById('loginOverlay');
 const loginForm = document.getElementById('loginForm');
 const nameInput = document.getElementById('nameInput');
@@ -243,7 +242,6 @@ window.acceptIncomingCall = async function() {
   socket.emit('answer call', { toEmail: fromEmail, answer });
   incomingOfferData = null;
 };
-
 window.declineIncomingCall = function() {
   if (incomingOfferData) {
     socket.emit('end call', { toEmail: incomingOfferData.fromEmail, reason: 'Declined' });
@@ -442,6 +440,7 @@ document.addEventListener('click', () => {
   document.querySelectorAll('.msg-wrap.show-actions').forEach(el => el.classList.remove('show-actions'));
   document.querySelectorAll('.dots-wrap.open').forEach(el => el.classList.remove('open'));
 });
+
 loginForm.addEventListener('submit', (e) => {
   e.preventDefault();
   authError.textContent = '';
@@ -489,7 +488,6 @@ socket.on('avatar updated', (newAvatar) => {
   currentUser.avatar = newAvatar;
   renderAvatarContent(document.getElementById('headerMyAvatar'), currentUser.name, newAvatar);
 });
-
 window.closeForwardModal = function() {
   document.getElementById('forwardOverlay').style.display = 'none';
   textToForward = '';
@@ -503,6 +501,7 @@ window.openForwardModal = function(text) {
   document.getElementById('forwardOverlay').style.display = 'flex';
   socket.emit('get chat contacts');
 };
+
 socket.on('chat contacts', (contactEmails) => {
   activeChatContacts = new Set(contactEmails.map(e => e.toLowerCase()));
   const listEl = document.getElementById('forwardContactsList');
