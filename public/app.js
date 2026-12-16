@@ -16,7 +16,6 @@ const chatForm = document.getElementById('chatForm');
 const messageInput = document.getElementById('messageInput');
 const messagesArea = document.getElementById('messagesArea');
 const onlineUsersList = document.getElementById('onlineUsersList');
-const typingIndicator = document.getElementById('typingIndicator');
 
 if (localStorage.getItem('darkMode') === 'true') {
   document.body.classList.add('dark-mode');
@@ -56,7 +55,6 @@ window.logoutAccount = function() {
   authError.textContent = '';
   loginOverlay.style.display = 'flex';
 };
-
 loginForm.addEventListener('submit', (e) => {
   e.preventDefault();
   authError.textContent = '';
@@ -109,7 +107,29 @@ function safeId(str) {
   return str.replace(/[^a-z0-9]/gi, '_');
 }
 
+function removeTypingBubble() {
+  const existing = document.getElementById('inChatTyping');
+  if (existing) existing.remove();
+}
+
+function showTypingBubble(fromName) {
+  removeTypingBubble();
+  const wrap = document.createElement('div');
+  wrap.id = 'inChatTyping';
+  wrap.className = 'msg-wrap received';
+  wrap.innerHTML = `
+    <div class="sender-name">${fromName} is typing</div>
+    <div class="typing-bubble">
+      <span class="typing-dot"></span>
+      <span class="typing-dot"></span>
+      <span class="typing-dot"></span>
+    </div>
+  `;
+  messagesArea.appendChild(wrap);
+  messagesArea.scrollTop = messagesArea.scrollHeight;
+}
 function renderMessageBubble(msg) {
+  removeTypingBubble();
   const isMe = currentUser && msg.fromEmail && msg.fromEmail.toLowerCase() === currentUser.email;
   const wrap = document.createElement('div');
   wrap.className = 'msg-wrap ' + (isMe ? 'sent' : 'received');
@@ -130,7 +150,6 @@ function renderMessageBubble(msg) {
 
 function renderActiveRoom() {
   messagesArea.innerHTML = '';
-  typingIndicator.textContent = '';
   if (!currentUser) return;
   const roomKey = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
   const list = localStore[roomKey] || new Array();
@@ -216,7 +235,11 @@ socket.on('typing', ({ room, fromName, isTyping }) => {
   if (!currentUser) return;
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
   if (room === currentRoom) {
-    typingIndicator.textContent = isTyping ? `${fromName} is typing...` : '';
+    if (isTyping) {
+      showTypingBubble(fromName);
+    } else {
+      removeTypingBubble();
+    }
   }
 });
 
@@ -234,7 +257,6 @@ socket.on('chat message', ({ room, message }) => {
 
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
   if (room === currentRoom) {
-    typingIndicator.textContent = '';
     renderMessageBubble(message);
   } else {
     const badgeEl = document.getElementById('badge-' + safeId(targetId));
