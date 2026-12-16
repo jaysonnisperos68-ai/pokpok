@@ -25,6 +25,7 @@ const chatForm = document.getElementById('chatForm');
 const messageInput = document.getElementById('messageInput');
 const messagesArea = document.getElementById('messagesArea');
 const onlineUsersList = document.getElementById('onlineUsersList');
+const avatarFileInput = document.getElementById('avatarFileInput');
 
 function playNotificationSound() {
   try {
@@ -43,6 +44,43 @@ function playNotificationSound() {
     osc.stop(ctx.currentTime + 0.25);
   } catch (e) {}
 }
+function renderAvatarContent(el, name, avatarUrl) {
+  if (!el) return;
+  if (avatarUrl) {
+    el.innerHTML = `<img src="${avatarUrl}" alt="${name}">`;
+  } else {
+    el.textContent = (name || '?').slice(0, 2).toUpperCase();
+  }
+}
+
+window.triggerAvatarUpload = function() {
+  if (!currentUser) return;
+  avatarFileInput.click();
+};
+
+avatarFileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 150;
+      canvas.height = 150;
+      const ctx = canvas.getContext('2d');
+      const minSide = Math.min(img.width, img.height);
+      const sx = (img.width - minSide) / 2;
+      const sy = (img.height - minSide) / 2;
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 150, 150);
+      const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      socket.emit('update avatar', compressedDataUrl);
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+  avatarFileInput.value = '';
+});
 if (localStorage.getItem('darkMode') === 'true') {
   document.body.classList.add('dark-mode');
 }
@@ -86,7 +124,6 @@ document.addEventListener('click', () => {
   document.querySelectorAll('.msg-wrap.show-picker').forEach(el => el.classList.remove('show-picker'));
   document.querySelectorAll('.dots-wrap.open').forEach(el => el.classList.remove('open'));
 });
-
 loginForm.addEventListener('submit', (e) => {
   e.preventDefault();
   authError.textContent = '';
@@ -125,8 +162,18 @@ socket.on('auth result', (res) => {
   }
 
   document.getElementById('myNameTag').textContent = currentUser.name;
+  renderAvatarContent(document.getElementById('railMyAvatar'), currentUser.name, currentUser.avatar);
+  renderAvatarContent(document.getElementById('headerMyAvatar'), currentUser.name, currentUser.avatar);
   loginOverlay.style.display = 'none';
 });
+
+socket.on('avatar updated', (newAvatar) => {
+  if (!currentUser) return;
+  currentUser.avatar = newAvatar;
+  renderAvatarContent(document.getElementById('railMyAvatar'), currentUser.name, newAvatar);
+  renderAvatarContent(document.getElementById('headerMyAvatar'), currentUser.name, newAvatar);
+});
+
 window.closeForwardModal = function() {
   document.getElementById('forwardOverlay').style.display = 'none';
   textToForward = '';
@@ -140,7 +187,6 @@ window.openForwardModal = function(text) {
   document.getElementById('forwardOverlay').style.display = 'flex';
   socket.emit('get chat contacts');
 };
-
 socket.on('chat contacts', (contactEmails) => {
   activeChatContacts = new Set(contactEmails.map(e => e.toLowerCase()));
   const listEl = document.getElementById('forwardContactsList');
@@ -194,6 +240,7 @@ function getInitials(name) {
 function safeId(str) {
   return str.replace(/[^a-z0-9]/gi, '_');
 }
+
 function removeTypingBubble() {
   const existing = document.getElementById('inChatTyping');
   if (existing) existing.remove();
@@ -236,7 +283,6 @@ function setBubbleText(bubbleEl, text, isEdited) {
     bubbleEl.appendChild(tag);
   }
 }
-
 function renderMessageBubble(msg) {
   removeTypingBubble();
   const isMe = currentUser && msg.fromEmail && msg.fromEmail.toLowerCase() === currentUser.email;
@@ -386,7 +432,7 @@ function renderActiveRoom() {
   list.forEach(renderMessageBubble);
 }
 
-window.openChat = function(targetId, displayName, initials, color) {
+window.openChat = function(targetId, displayName, initials, color, avatarUrl) {
   activeTarget = targetId;
   document.body.classList.add('mobile-chat-open');
 
@@ -406,10 +452,10 @@ window.openChat = function(targetId, displayName, initials, color) {
 
   const hAvatar = document.getElementById('headerAvatar');
   const iAvatar = document.getElementById('infoAvatar');
-  hAvatar.textContent = initials;
-  iAvatar.textContent = initials;
   hAvatar.style.background = color;
   iAvatar.style.background = color;
+  renderAvatarContent(hAvatar, initials, avatarUrl);
+  renderAvatarContent(iAvatar, initials, avatarUrl);
 
   if (targetId !== 'global') socket.emit('get private history', targetId);
   renderActiveRoom();
@@ -418,6 +464,15 @@ window.openChat = function(targetId, displayName, initials, color) {
 socket.on('users update', (usersList) => {
   allKnownUsers = usersList;
   if (!currentUser) return;
+
+  if (activeTarget !== 'global') {
+    const activeUser = usersList.find(u => u.id === activeTarget);
+    if (activeUser) {
+      renderAvatarContent(document.getElementById('headerAvatar'), getInitials(activeUser.name), activeUser.avatar);
+      renderAvatarContent(document.getElementById('infoAvatar'), getInitials(activeUser.name), activeUser.avatar);
+    }
+  }
+
   const others = usersList.filter(u => u.id && u.id !== currentUser.email);
   onlineUsersList.innerHTML = '';
 
@@ -426,19 +481,20 @@ socket.on('users update', (usersList) => {
     return;
   }
 
-  others.forEach(({ id, name, online }) => {
+  others.forEach(({ id, name, avatar, online }) => {
     const sid = safeId(id);
     const div = document.createElement('div');
     div.className = 'chat-item' + (activeTarget === id ? ' active' : '');
     div.id = 'item-' + sid;
-    div.onclick = () => window.openChat(id, name, getInitials(name), '#31a24c');
+    div.onclick = () => window.openChat(id, name, getInitials(name), '#31a24c', avatar || '');
 
     const dotColor = online ? '#31a24c' : '#9ca3af';
     const statusText = online ? 'Online · Tap to chat' : 'Offline · Tap to message';
+    const avatarInner = avatar ? `<img src="${avatar}" alt="${name}">` : getInitials(name);
 
     div.innerHTML = `
       <div class="avatar-wrap">
-        <div class="avatar" style="background:#31a24c;">${getInitials(name)}</div>
+        <div class="avatar" style="background:#31a24c;">${avatarInner}</div>
         <div class="online-dot" style="background:${dotColor};"></div>
       </div>
       <div class="chat-meta">

@@ -9,7 +9,8 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   pingTimeout: 20000,
-  pingInterval: 10000
+  pingInterval: 10000,
+  maxHttpBufferSize: 5e6
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
@@ -17,7 +18,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true },
   name: { type: String, required: true },
-  passwordHash: { type: String, required: true }
+  passwordHash: { type: String, required: true },
+  avatar: { type: String, default: '' }
 });
 
 const messageSchema = new mongoose.Schema({
@@ -84,7 +86,7 @@ async function broadcastUsers() {
   if (dbConnected) {
     try {
       const dbUsers = await UserModel.find({}).lean();
-      allUsers = dbUsers.map(u => ({ email: u.email, name: u.name }));
+      allUsers = dbUsers.map(u => ({ email: u.email, name: u.name, avatar: u.avatar || '' }));
     } catch (e) {}
   }
 
@@ -95,7 +97,7 @@ async function broadcastUsers() {
     const key = u.email.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
-      list.push({ id: key, name: u.name, online: activeEmails.has(key) });
+      list.push({ id: key, name: u.name, avatar: u.avatar || '', online: activeEmails.has(key) });
     }
   }
   io.emit('users update', list);
@@ -121,12 +123,12 @@ io.on('connection', (socket) => {
         if (mode === 'register') {
           if (!cleanName) return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
           if (existing) return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito.' });
-          await UserModel.create({ email: cleanEmail, name: cleanName, passwordHash: pwHash });
-          socket.user = { email: cleanEmail, name: cleanName, deviceId };
+          await UserModel.create({ email: cleanEmail, name: cleanName, passwordHash: pwHash, avatar: '' });
+          socket.user = { email: cleanEmail, name: cleanName, avatar: '', deviceId };
         } else {
           if (!existing) return socket.emit('auth result', { ok: false, error: 'Walang account sa email na ito.' });
           if (existing.passwordHash !== pwHash) return socket.emit('auth result', { ok: false, error: 'Maling password.' });
-          socket.user = { email: cleanEmail, name: existing.name, deviceId };
+          socket.user = { email: cleanEmail, name: existing.name, avatar: existing.avatar || '', deviceId };
         }
 
         onlineSockets[socket.id] = socket.user;
@@ -144,16 +146,35 @@ io.on('connection', (socket) => {
     if (mode === 'register') {
       if (!cleanName) return socket.emit('auth result', { ok: false, error: 'Ilagay ang display name mo.' });
       if (existingMem) return socket.emit('auth result', { ok: false, error: 'Ginagamit na ang email na ito.' });
-      memUsers.set(cleanEmail, { email: cleanEmail, name: cleanName, passwordHash: pwHash });
-      socket.user = { email: cleanEmail, name: cleanName, deviceId };
+      memUsers.set(cleanEmail, { email: cleanEmail, name: cleanName, passwordHash: pwHash, avatar: '' });
+      socket.user = { email: cleanEmail, name: cleanName, avatar: '', deviceId };
     } else {
       if (!existingMem || existingMem.passwordHash !== pwHash) return socket.emit('auth result', { ok: false, error: 'Maling email o password.' });
-      socket.user = { email: cleanEmail, name: existingMem.name, deviceId };
+      socket.user = { email: cleanEmail, name: existingMem.name, avatar: existingMem.avatar || '', deviceId };
     }
 
     onlineSockets[socket.id] = socket.user;
     socket.emit('auth result', { ok: true, user: socket.user });
     socket.emit('room history', { room: 'global', messages: memHistory.global || new Array() });
+    broadcastUsers();
+  });
+
+  socket.on('update avatar', async (avatarDataUrl) => {
+    if (!socket.user || typeof avatarDataUrl !== 'string') return;
+    const email = socket.user.email;
+    socket.user.avatar = avatarDataUrl;
+    if (onlineSockets[socket.id]) onlineSockets[socket.id].avatar = avatarDataUrl;
+
+    const memUser = memUsers.get(email);
+    if (memUser) memUser.avatar = avatarDataUrl;
+
+    if (dbConnected) {
+      try {
+        await UserModel.updateOne({ email }, { $set: { avatar: avatarDataUrl } });
+      } catch (e) {}
+    }
+
+    socket.emit('avatar updated', avatarDataUrl);
     broadcastUsers();
   });
 

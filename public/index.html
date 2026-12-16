@@ -4,9 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
+  <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
+
   <div class="login-overlay" id="loginOverlay">
     <form class="login-card" id="loginForm">
       <div class="auth-tabs">
@@ -36,6 +38,7 @@
   </div>
 
   <div class="nav-rail">
+    <div class="my-avatar-btn" id="railMyAvatar" onclick="triggerAvatarUpload()" title="Palitan ang Profile Picture">?</div>
     <div class="nav-icon active">💬</div>
     <div class="nav-icon" onclick="logoutAccount()" title="Log Out">🚪</div>
     <div class="nav-icon nav-bottom" onclick="toggleDarkMode()" title="Dark Mode">🌓</div>
@@ -43,16 +46,19 @@
 
   <div class="chats-panel">
     <div class="chats-header">
-      <h2>Chats</h2>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div class="my-avatar-btn" id="headerMyAvatar" onclick="triggerAvatarUpload()" title="Palitan ang Profile Picture">?</div>
+        <h2>Chats</h2>
+      </div>
       <div class="header-controls">
-        <span class="user-tag" id="myNameTag" onclick="logoutAccount()">User</span>
+        <span class="user-tag" id="myNameTag" onclick="logoutAccount()" title="Click to Log Out">User</span>
         <button class="theme-btn" onclick="toggleDarkMode()">🌓</button>
       </div>
     </div>
 
     <div class="chat-list">
       <div class="section-label">Group Chat</div>
-      <div class="chat-item active" id="item-global" onclick="openChat('global', 'Global Messenger Room', 'GC', '#0084ff')">
+      <div class="chat-item active" id="item-global" onclick="openChat('global', 'Global Messenger Room', 'GC', '#0084ff', '')">
         <div class="avatar-wrap">
           <div class="avatar">GC</div>
           <div class="online-dot"></div>
@@ -97,6 +103,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=13"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>
