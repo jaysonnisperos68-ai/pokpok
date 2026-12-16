@@ -17,6 +17,23 @@ const messageInput = document.getElementById('messageInput');
 const messagesArea = document.getElementById('messagesArea');
 const onlineUsersList = document.getElementById('onlineUsersList');
 
+function playNotificationSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+  } catch (e) {}
+}
 if (localStorage.getItem('darkMode') === 'true') {
   document.body.classList.add('dark-mode');
 }
@@ -106,7 +123,6 @@ function getInitials(name) {
 function safeId(str) {
   return str.replace(/[^a-z0-9]/gi, '_');
 }
-
 function removeTypingBubble() {
   const existing = document.getElementById('inChatTyping');
   if (existing) existing.remove();
@@ -128,26 +144,72 @@ function showTypingBubble(fromName) {
   messagesArea.appendChild(wrap);
   messagesArea.scrollTop = messagesArea.scrollHeight;
 }
+
+function formatReactionBadges(reactionsObj) {
+  if (!reactionsObj) return '';
+  const counts = {};
+  for (const emoji of Object.values(reactionsObj)) {
+    counts[emoji] = (counts[emoji] || 0) + 1;
+  }
+  return Object.entries(counts)
+    .map(([emoji, count]) => `<span class="reaction-pill">${emoji} ${count > 1 ? count : ''}</span>`)
+    .join('');
+}
+
+function sendReaction(room, msgId, emoji) {
+  socket.emit('react message', { room, msgId, emoji });
+}
+
 function renderMessageBubble(msg) {
   removeTypingBubble();
   const isMe = currentUser && msg.fromEmail && msg.fromEmail.toLowerCase() === currentUser.email;
+  const roomKey = msg.room || (activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget));
+  const msgId = msg.msgId || ('legacy_' + Math.random());
+
   const wrap = document.createElement('div');
   wrap.className = 'msg-wrap ' + (isMe ? 'sent' : 'received');
+  wrap.id = 'wrap-' + msgId;
 
   const nameLabel = document.createElement('div');
   nameLabel.className = 'sender-name';
   nameLabel.textContent = (isMe ? 'You' : msg.fromName) + ' · ' + msg.time;
 
+  const bubbleRow = document.createElement('div');
+  bubbleRow.className = 'bubble-row';
+
   const bubble = document.createElement('div');
   bubble.className = 'msg';
   bubble.textContent = msg.text;
+  bubble.onclick = () => wrap.classList.toggle('show-picker');
 
+  const picker = document.createElement('div');
+  picker.className = 'react-picker';
+  ['❤️', '👍', '😂'].forEach(emoji => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'react-opt';
+    btn.textContent = emoji;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      wrap.classList.remove('show-picker');
+      sendReaction(roomKey, msgId, emoji);
+    };
+    picker.appendChild(btn);
+  });
+
+  const pills = document.createElement('div');
+  pills.className = 'reaction-pills';
+  pills.id = 'rx-' + msgId;
+  pills.innerHTML = formatReactionBadges(msg.reactions);
+
+  bubbleRow.appendChild(bubble);
+  bubbleRow.appendChild(picker);
   wrap.appendChild(nameLabel);
-  wrap.appendChild(bubble);
+  wrap.appendChild(bubbleRow);
+  wrap.appendChild(pills);
   messagesArea.appendChild(wrap);
   messagesArea.scrollTop = messagesArea.scrollHeight;
 }
-
 function renderActiveRoom() {
   messagesArea.innerHTML = '';
   if (!currentUser) return;
@@ -181,9 +243,7 @@ window.openChat = function(targetId, displayName, initials, color) {
   hAvatar.style.background = color;
   iAvatar.style.background = color;
 
-  if (targetId !== 'global') {
-    socket.emit('get private history', targetId);
-  }
+  if (targetId !== 'global') socket.emit('get private history', targetId);
   renderActiveRoom();
 };
 
@@ -226,21 +286,23 @@ socket.on('room history', ({ room, messages }) => {
   localStore[room] = messages;
   if (!currentUser) return;
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
-  if (room === currentRoom) {
-    renderActiveRoom();
-  }
+  if (room === currentRoom) renderActiveRoom();
 });
 
 socket.on('typing', ({ room, fromName, isTyping }) => {
   if (!currentUser) return;
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
   if (room === currentRoom) {
-    if (isTyping) {
-      showTypingBubble(fromName);
-    } else {
-      removeTypingBubble();
-    }
+    if (isTyping) showTypingBubble(fromName);
+    else removeTypingBubble();
   }
+});
+
+socket.on('message reacted', ({ room, msgId, reactions }) => {
+  const target = (localStore[room] || new Array()).find(m => m.msgId === msgId);
+  if (target) target.reactions = reactions;
+  const pillsEl = document.getElementById('rx-' + msgId);
+  if (pillsEl) pillsEl.innerHTML = formatReactionBadges(reactions);
 });
 
 socket.on('chat message', ({ room, message }) => {
@@ -249,16 +311,15 @@ socket.on('chat message', ({ room, message }) => {
   if (!currentUser) return;
 
   const isMe = message.fromEmail === currentUser.email;
+  if (!isMe) playNotificationSound();
+
   const targetId = room === 'global' ? 'global' : (isMe ? message.toEmail : message.fromEmail);
   const previewEl = document.getElementById('preview-' + safeId(targetId));
-  if (previewEl) {
-    previewEl.textContent = (isMe ? 'You: ' : '') + message.text;
-  }
+  if (previewEl) previewEl.textContent = (isMe ? 'You: ' : '') + message.text;
 
   const currentRoom = activeTarget === 'global' ? 'global' : getRoomId(currentUser.email, activeTarget);
-  if (room === currentRoom) {
-    renderMessageBubble(message);
-  } else {
+  if (room === currentRoom) renderMessageBubble(message);
+  else {
     const badgeEl = document.getElementById('badge-' + safeId(targetId));
     if (badgeEl) badgeEl.style.display = 'inline-block';
   }
