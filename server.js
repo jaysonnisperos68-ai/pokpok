@@ -15,7 +15,6 @@ const io = new Server(server, {
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
-
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 mongoose.connect(MONGO_URI)
   .then(() => console.log('MongoDB Atlas Connected'))
@@ -27,27 +26,43 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   avatar: { type: String, default: '' },
   color: { type: String, default: '#0084ff' }
-}, { timestamps: true });
+}, { timestamps: true, strict: false });
 
+const User = mongoose.model('User', userSchema);
 const messageSchema = new mongoose.Schema({
-  room: { type: String, required: true, index: true },
-  senderId: { type: String, required: true },
-  senderName: { type: String, required: true },
+  room: { type: String, index: true },
+  senderId: { type: String },
+  senderName: { type: String },
   senderAvatar: { type: String, default: '' },
   senderColor: { type: String, default: '#0084ff' },
   receiverId: { type: String, default: 'global' },
-  text: { type: String, required: true },
+  text: { type: String },
   seenBy: [{ type: String }],
   reactions: [{ userId: String, emoji: String }]
-}, { timestamps: true });
+}, { timestamps: true, strict: false });
 
-const User = mongoose.model('User', userSchema);
 const Message = mongoose.model('Message', messageSchema);
 
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
 
+function normalizeMessage(doc) {
+  const m = doc.toObject ? doc.toObject() : doc;
+  return {
+    _id: m._id,
+    room: m.room || 'global',
+    senderId: String(m.senderId || m.sender || m.from || ''),
+    senderName: m.senderName || m.username || m.name || 'User',
+    senderAvatar: m.senderAvatar || '',
+    senderColor: m.senderColor || '#0084ff',
+    receiverId: String(m.receiverId || m.receiver || m.to || 'global'),
+    text: m.text || m.message || m.content || '',
+    seenBy: Array.isArray(m.seenBy) ? m.seenBy : [],
+    reactions: Array.isArray(m.reactions) ? m.reactions : [],
+    createdAt: m.createdAt || m.timestamp || new Date()
+  };
+}
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -70,7 +85,6 @@ app.post('/api/register', async (req, res) => {
     res.status(500).json({ error: 'Server error sa pag-register.' });
   }
 });
-
 app.post('/api/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -94,7 +108,7 @@ app.post('/api/login', async (req, res) => {
     }
 
     res.json({
-      user: { _id: user._id, name: user.name || 'User', email: user.email, avatar: user.avatar || '', color: user.color || '#0084ff' }
+      user: { _id: user._id, name: user.name || user.username || 'User', email: user.email, avatar: user.avatar || '', color: user.color || '#0084ff' }
     });
   } catch (err) {
     res.status(500).json({ error: 'Login error: ' + err.message });
@@ -129,42 +143,43 @@ app.post('/api/avatar', async (req, res) => {
     res.status(500).json({ error: 'Failed to update avatar' });
   }
 });
-
 app.get('/api/messages/:room', async (req, res) => {
   try {
     const roomParam = req.params.room;
+    let docs = [];
+
     if (roomParam === 'global') {
-      const messages = await Message.find({
-        $or: [{ room: 'global' }, { receiverId: 'global' }, { room: { $exists: false } }]
-      }).sort({ createdAt: 1 }).limit(200);
-      return res.json(messages);
+      docs = await Message.find({
+        $or: [{ room: 'global' }, { receiverId: 'global' }, { receiver: 'global' }, { room: { $exists: false } }]
+      }).sort({ createdAt: 1, _id: 1 }).limit(250).lean();
+    } else {
+      const parts = roomParam.split('_');
+      if (parts.length === 2) {
+        const [id1, id2] = parts;
+        docs = await Message.find({
+          $or: [
+            { room: `${id1}_${id2}` },
+            { room: `${id2}_${id1}` },
+            { room: `private_${id1}_${id2}` },
+            { room: `private_${id2}_${id1}` },
+            { room: `${id1}-${id2}` },
+            { room: `${id2}-${id1}` },
+            { senderId: id1, receiverId: id2 },
+            { senderId: id2, receiverId: id1 },
+            { sender: id1, receiver: id2 },
+            { sender: id2, receiver: id1 }
+          ]
+        }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
+      } else {
+        docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(250).lean();
+      }
     }
 
-    const parts = roomParam.split('_');
-    if (parts.length === 2) {
-      const [id1, id2] = parts;
-      const messages = await Message.find({
-        $or: [
-          { room: `${id1}_${id2}` },
-          { room: `${id2}_${id1}` },
-          { room: `private_${id1}_${id2}` },
-          { room: `private_${id2}_${id1}` },
-          { room: `${id1}-${id2}` },
-          { room: `${id2}-${id1}` },
-          { senderId: id1, receiverId: id2 },
-          { senderId: id2, receiverId: id1 }
-        ]
-      }).sort({ createdAt: 1 }).limit(300);
-      return res.json(messages);
-    }
-
-    const messages = await Message.find({ room: roomParam }).sort({ createdAt: 1 }).limit(200);
-    res.json(messages);
+    res.json(docs.map(normalizeMessage).filter((m) => m.text));
   } catch (err) {
     res.status(500).json([]);
   }
 });
-
 const onlineUsers = new Map();
 
 function broadcastOnlineUsers() {
@@ -183,31 +198,33 @@ io.on('connection', (socket) => {
     onlineUsers.get(uid).add(socket.id);
     broadcastOnlineUsers();
   });
-
   socket.on('send-message', async (data) => {
     try {
       const { senderId, senderName, senderAvatar, senderColor, receiverId, text } = data;
-      const room = receiverId === 'global' ? 'global' : getPrivateRoom(senderId, receiverId);
+      if (!senderId || !text) return;
+      const isGlobal = !receiverId || receiverId === 'global';
+      const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
 
       const saved = await Message.create({
         room,
         senderId: String(senderId),
-        senderName,
+        senderName: senderName || 'User',
         senderAvatar: senderAvatar || '',
         senderColor: senderColor || '#0084ff',
-        receiverId: String(receiverId),
-        text,
+        receiverId: isGlobal ? 'global' : String(receiverId),
+        text: String(text),
         seenBy: [String(senderId)],
         reactions: []
       });
 
-      if (receiverId === 'global') {
-        io.emit('new-message', saved);
+      const normalized = normalizeMessage(saved);
+      if (isGlobal) {
+        io.emit('new-message', normalized);
       } else {
-        io.to(String(senderId)).to(String(receiverId)).emit('new-message', saved);
+        io.to(String(senderId)).to(String(receiverId)).emit('new-message', normalized);
       }
     } catch (err) {
-      console.error('Message error:', err.message);
+      console.error('Send message error:', err.message);
     }
   });
 
@@ -221,7 +238,6 @@ io.on('connection', (socket) => {
       console.error('Seen error:', err.message);
     }
   });
-
   socket.on('edit-message', async ({ messageId, newText, room }) => {
     try {
       if (!messageId || !newText) return;
@@ -265,7 +281,6 @@ io.on('connection', (socket) => {
       console.error('React error:', err.message);
     }
   });
-
   socket.on('typing', ({ senderId, senderName, receiverId }) => {
     if (!senderId || !receiverId) return;
     if (receiverId === 'global') {
