@@ -8,12 +8,8 @@ let authMode = 'login';
 let forwardMessageText = '';
 
 window.addEventListener('DOMContentLoaded', () => {
-  if (localStorage.getItem('darkMode') === 'true') {
-    document.body.classList.add('dark-mode');
-  }
-  if (currentUser && currentUser._id) {
-    initAppAfterAuth();
-  }
+  if (localStorage.getItem('darkMode') === 'true') document.body.classList.add('dark-mode');
+  if (currentUser && currentUser._id) initAppAfterAuth();
 });
 
 function setAuthMode(mode) {
@@ -68,6 +64,7 @@ function toggleDarkMode() {
   document.body.classList.toggle('dark-mode');
   localStorage.setItem('darkMode', document.body.classList.contains('dark-mode'));
 }
+
 async function initAppAfterAuth() {
   document.getElementById('loginOverlay').style.display = 'none';
   document.getElementById('myNameTag').textContent = currentUser.name;
@@ -221,9 +218,12 @@ function appendMessageToUI(msg) {
     </div>
     ${seenHtml}
   `;
-  area.appendChild(row);
+  const typingEl = area.querySelector('[id^="typing-"]');
+  if (typingEl) area.insertBefore(row, typingEl);
+  else area.appendChild(row);
   area.scrollTop = area.scrollHeight;
 }
+
 document.getElementById('chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = document.getElementById('messageInput');
@@ -267,7 +267,6 @@ function openForwardModal(text) {
     };
     list.appendChild(btn);
   });
-
   document.getElementById('forwardOverlay').style.display = 'flex';
 }
 
@@ -339,9 +338,7 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 socket.on('connect', () => {
-  if (currentUser && currentUser._id) {
-    socket.emit('register-user', String(currentUser._id));
-  }
+  if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
 });
 
 socket.on('online-users', (ids) => {
@@ -352,6 +349,7 @@ socket.on('online-users', (ids) => {
 socket.on('new-message', (msg) => {
   const currentRoom = getRoomId(activeChat.id);
   if (msg.room === currentRoom) {
+    document.getElementById(`typing-${msg.senderId}`)?.remove();
     appendMessageToUI(msg);
     if (String(msg.senderId) !== String(currentUser._id)) {
       socket.emit('mark-seen', { room: currentRoom, userId: currentUser._id });
@@ -376,27 +374,75 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
   renderUsersList();
 });
 
+// ================= TYPING INDICATOR BUBBLE =================
+let typingTimeout = null;
+let isCurrentlyTyping = false;
+
+(function injectTypingCSS() {
+  if (document.getElementById('typingBubbleStyles')) return;
+  const style = document.createElement('style');
+  style.id = 'typingBubbleStyles';
+  style.textContent = `
+    .typing-bubble { display:inline-flex; align-items:center; gap:4px; padding:10px 14px; background:var(--bg-input, #e4e6eb); border-radius:18px; margin-top:2px; }
+    .typing-dot { width:7px; height:7px; background:#65676b; border-radius:50%; animation:typingBounce 1.3s infinite ease-in-out; }
+    .typing-dot:nth-child(2) { animation-delay:0.15s; }
+    .typing-dot:nth-child(3) { animation-delay:0.3s; }
+    @keyframes typingBounce { 0%, 60%, 100% { transform:translateY(0); opacity:0.5; } 30% { transform:translateY(-5px); opacity:1; } }
+  `;
+  document.head.appendChild(style);
+})();
+
+document.getElementById('messageInput')?.addEventListener('input', () => {
+  if (!currentUser || !activeChat) return;
+  if (!isCurrentlyTyping) {
+    isCurrentlyTyping = true;
+    socket.emit('typing', { senderId: currentUser._id, senderName: currentUser.name, receiverId: activeChat.id });
+  }
+  clearTimeout(typingTimeout);
+  typingTimeout = setTimeout(() => {
+    isCurrentlyTyping = false;
+    socket.emit('stop-typing', { senderId: currentUser._id, receiverId: activeChat.id });
+  }, 1500);
+});
+
+document.getElementById('chatForm')?.addEventListener('submit', () => {
+  if (isCurrentlyTyping && currentUser && activeChat) {
+    isCurrentlyTyping = false;
+    clearTimeout(typingTimeout);
+    socket.emit('stop-typing', { senderId: currentUser._id, receiverId: activeChat.id });
+  }
+});
+
+socket.on('user-typing', ({ room, senderId, senderName }) => {
+  if (String(senderId) === String(currentUser._id) || room !== getRoomId(activeChat.id)) return;
+  const area = document.getElementById('messagesArea');
+  if (!area) return;
+
+  let indicator = document.getElementById(`typing-${senderId}`);
+  if (!indicator) {
+    indicator = document.createElement('div');
+    indicator.id = `typing-${senderId}`;
+    indicator.style.cssText = 'display:flex; flex-direction:column; align-items:flex-start; margin-bottom:10px;';
+    indicator.innerHTML = `<small style="font-size:11px; color:var(--text-sub); margin-bottom:2px;">${senderName} is typing...</small><div class="typing-bubble"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div>`;
+    area.appendChild(indicator);
+  }
+  area.scrollTop = area.scrollHeight;
+});
+
+socket.on('user-stop-typing', ({ room, senderId }) => {
+  if (room === getRoomId(activeChat.id)) {
+    document.getElementById(`typing-${senderId}`)?.remove();
+  }
+});
 // ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
     { urls: 'stun:stun.l.' + gHost + ':19302' },
     { urls: 'stun:stun1.l.' + gHost + ':19302' },
-    {
-      urls: 'turn:openrelay.metered.ca:80',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
   ],
   iceCandidatePoolSize: 10
 };
@@ -441,19 +487,16 @@ function stopRingtone() {
     ringtoneInterval = null;
   }
 }
+
 function createPeerConnection(partnerId) {
   const pc = new RTCPeerConnection(rtcConfig);
   remoteStream = new MediaStream();
 
   const remoteVideo = document.getElementById('remoteVideo');
-  if (remoteVideo) {
-    remoteVideo.srcObject = remoteStream;
-  }
+  if (remoteVideo) remoteVideo.srcObject = remoteStream;
 
   pc.ontrack = async (event) => {
-    event.streams[0].getTracks().forEach((track) => {
-      remoteStream.addTrack(track);
-    });
+    event.streams[0].getTracks().forEach((track) => remoteStream.addTrack(track));
     if (remoteVideo) {
       remoteVideo.style.cssText = 'display:block; position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:10000; background:#000;';
       try { await remoteVideo.play(); } catch (e) {}
@@ -464,10 +507,7 @@ function createPeerConnection(partnerId) {
 
   pc.onicecandidate = (event) => {
     if (event.candidate) {
-      socket.emit('ice-candidate', {
-        to: String(partnerId),
-        candidate: event.candidate
-      });
+      socket.emit('ice-candidate', { to: String(partnerId), candidate: event.candidate });
     }
   };
 
@@ -579,9 +619,7 @@ window.acceptIncomingCall = async function() {
 
 window.declineIncomingCall = function() {
   stopRingtone();
-  if (currentCallPartnerId) {
-    socket.emit('reject-call', { to: currentCallPartnerId });
-  }
+  if (currentCallPartnerId) socket.emit('reject-call', { to: currentCallPartnerId });
   endCallCleanup();
 };
 
@@ -624,10 +662,7 @@ window.flipCamera = async function() {
       video: { facingMode: { exact: currentFacingMode } },
       audio: false
     }).catch(() =>
-      navigator.mediaDevices.getUserMedia({
-        video: { facingMode: currentFacingMode },
-        audio: false
-      })
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: currentFacingMode }, audio: false })
     );
 
     const newVideoTrack = newStream.getVideoTracks()[0];
@@ -637,9 +672,7 @@ window.flipCamera = async function() {
     localStream.addTrack(newVideoTrack);
 
     const sender = peerConnection.getSenders().find((s) => s.track && s.track.kind === 'video');
-    if (sender) {
-      await sender.replaceTrack(newVideoTrack);
-    }
+    if (sender) await sender.replaceTrack(newVideoTrack);
 
     const localVideo = document.getElementById('localVideo');
     if (localVideo) {
@@ -650,6 +683,7 @@ window.flipCamera = async function() {
     alert('Hindi ma-switch ang camera: ' + err.message);
   }
 };
+
 window.toggleCamera = function() {
   if (!localStream) return;
   const videoTrack = localStream.getVideoTracks()[0];
@@ -662,9 +696,7 @@ window.toggleCamera = function() {
 
 window.hangupCall = function() {
   stopRingtone();
-  if (currentCallPartnerId) {
-    socket.emit('end-call', { to: currentCallPartnerId });
-  }
+  if (currentCallPartnerId) socket.emit('end-call', { to: currentCallPartnerId });
   endCallCleanup();
 };
 

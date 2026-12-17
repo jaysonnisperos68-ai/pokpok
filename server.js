@@ -45,12 +45,11 @@ const Message = mongoose.model('Message', messageSchema);
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
+
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'Punan ang lahat ng fields.' });
-    }
+    if (!name || !email || !password) return res.status(400).json({ error: 'Punan ang lahat ng fields.' });
     const existing = await User.findOne({ email: email.toLowerCase().trim() });
     if (existing) return res.status(400).json({ error: 'Nakarehistro na ang email na ito.' });
 
@@ -93,13 +92,7 @@ app.post('/api/login', async (req, res) => {
     }
 
     res.json({
-      user: {
-        _id: user._id,
-        name: user.name || 'User',
-        email: user.email,
-        avatar: user.avatar || '',
-        color: user.color || '#0084ff'
-      }
+      user: { _id: user._id, name: user.name || 'User', email: user.email, avatar: user.avatar || '', color: user.color || '#0084ff' }
     });
   } catch (err) {
     res.status(500).json({ error: 'Login error: ' + err.message });
@@ -192,13 +185,30 @@ io.on('connection', (socket) => {
     try {
       if (!room || !userId) return;
       const uid = String(userId);
-      await Message.updateMany(
-        { room, seenBy: { $ne: uid } },
-        { $addToSet: { seenBy: uid } }
-      );
+      await Message.updateMany({ room, seenBy: { $ne: uid } }, { $addToSet: { seenBy: uid } });
       io.emit('messages-seen', { room, userId: uid });
     } catch (err) {
       console.error('Seen error:', err.message);
+    }
+  });
+
+  socket.on('typing', ({ senderId, senderName, receiverId }) => {
+    if (!senderId || !receiverId) return;
+    if (receiverId === 'global') {
+      socket.broadcast.emit('user-typing', { room: 'global', senderId: String(senderId), senderName });
+    } else {
+      const room = getPrivateRoom(senderId, receiverId);
+      io.to(String(receiverId)).emit('user-typing', { room, senderId: String(senderId), senderName });
+    }
+  });
+
+  socket.on('stop-typing', ({ senderId, receiverId }) => {
+    if (!senderId || !receiverId) return;
+    if (receiverId === 'global') {
+      socket.broadcast.emit('user-stop-typing', { room: 'global', senderId: String(senderId) });
+    } else {
+      const room = getPrivateRoom(senderId, receiverId);
+      io.to(String(receiverId)).emit('user-stop-typing', { room, senderId: String(senderId) });
     }
   });
   socket.on('call-user', ({ to, offer, callType, callerName, callerAvatar }) => {
@@ -213,17 +223,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('answer-call', ({ to, answer }) => {
-    io.to(String(to)).emit('call-answered', {
-      from: socket.userId || socket.id,
-      answer
-    });
+    io.to(String(to)).emit('call-answered', { from: socket.userId || socket.id, answer });
   });
 
   socket.on('ice-candidate', ({ to, candidate }) => {
-    io.to(String(to)).emit('ice-candidate', {
-      from: socket.userId || socket.id,
-      candidate
-    });
+    io.to(String(to)).emit('ice-candidate', { from: socket.userId || socket.id, candidate });
   });
 
   socket.on('reject-call', ({ to }) => {
@@ -238,9 +242,7 @@ io.on('connection', (socket) => {
     if (socket.userId && onlineUsers.has(socket.userId)) {
       const sockets = onlineUsers.get(socket.userId);
       sockets.delete(socket.id);
-      if (sockets.size === 0) {
-        onlineUsers.delete(socket.userId);
-      }
+      if (sockets.size === 0) onlineUsers.delete(socket.userId);
       broadcastOnlineUsers();
     }
   });
