@@ -43,7 +43,8 @@ const messageSchema = new mongoose.Schema({
   senderAvatar: { type: String, default: '' },
   senderColor: { type: String, default: '#0084ff' },
   receiverId: { type: String, default: 'global' },
-  text: { type: String },
+  text: { type: String, default: '' },
+  image: { type: String, default: '' },
   seenBy: [{ type: String }],
   reactions: [{ userId: String, emoji: String }]
 }, { timestamps: true, strict: false });
@@ -79,6 +80,7 @@ function normalizeMessage(doc, emailToIdMap = {}) {
     senderColor: m.senderColor || '#0084ff',
     receiverId: String(resolvedReceiverId),
     text: m.text || m.message || m.content || '',
+    image: m.image || '',
     seenBy: Array.isArray(m.seenBy) ? m.seenBy : [],
     reactions: normalizedReactions,
     createdAt: m.createdAt || m.timestamp || new Date()
@@ -169,8 +171,8 @@ app.post('/api/avatar', async (req, res) => {
 
 app.post('/api/messages', async (req, res) => {
   try {
-    const { senderId, senderName, senderAvatar, senderColor, receiverId, text } = req.body;
-    if (!senderId || !text) return res.status(400).json({ error: 'Missing senderId or text' });
+    const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image } = req.body;
+    if (!senderId || (!text && !image)) return res.status(400).json({ error: 'Missing content' });
 
     const isGlobal = !receiverId || receiverId === 'global';
     const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
@@ -183,7 +185,8 @@ app.post('/api/messages', async (req, res) => {
       senderAvatar: senderAvatar || '',
       senderColor: senderColor || '#0084ff',
       receiverId: isGlobal ? 'global' : String(receiverId),
-      text: String(text),
+      text: text ? String(text) : '',
+      image: image ? String(image) : '',
       seenBy: [String(senderId)],
       reactions: []
     });
@@ -215,7 +218,7 @@ app.get('/api/messages/:room', async (req, res) => {
         ]
       }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
     }
 
     const parts = roomParam.split('_');
@@ -256,11 +259,11 @@ app.get('/api/messages/:room', async (req, res) => {
         .limit(500)
         .lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
     }
 
     const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
-    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text));
+    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
   } catch (err) {
     console.error('Load messages error:', err.message);
     res.status(500).json([]);
@@ -287,8 +290,8 @@ io.on('connection', (socket) => {
 
   socket.on('send-message', async (data) => {
     try {
-      const { senderId, senderName, senderAvatar, senderColor, receiverId, text } = data;
-      if (!senderId || !text) return;
+      const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image } = data;
+      if (!senderId || (!text && !image)) return;
       const isGlobal = !receiverId || receiverId === 'global';
       const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
 
@@ -300,7 +303,8 @@ io.on('connection', (socket) => {
         senderAvatar: senderAvatar || '',
         senderColor: senderColor || '#0084ff',
         receiverId: isGlobal ? 'global' : String(receiverId),
-        text: String(text),
+        text: text ? String(text) : '',
+        image: image ? String(image) : '',
         seenBy: [String(senderId)],
         reactions: []
       });

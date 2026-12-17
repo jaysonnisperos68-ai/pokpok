@@ -66,7 +66,6 @@ function toggleDarkMode() {
   document.body.classList.toggle('dark-mode');
   localStorage.setItem('darkMode', document.body.classList.contains('dark-mode'));
 }
-
 async function initAppAfterAuth() {
   document.getElementById('loginOverlay').style.display = 'none';
   document.getElementById('myNameTag').textContent = currentUser.name;
@@ -401,7 +400,6 @@ socket.on('message-edited', ({ messageId, newText }) => {
   const bubble = document.getElementById(`bubble-text-${messageId}`);
   if (bubble) bubble.textContent = newText;
 });
-
 function appendMessageToUI(msg) {
   const area = document.getElementById('messagesArea');
   const isMe = String(msg.senderId) === String(currentUser._id);
@@ -429,6 +427,10 @@ function appendMessageToUI(msg) {
 
   const safeText = (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const escapedForAttr = (msg.text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
+  const imageHtml = msg.image
+    ? `<img src="${msg.image}" onclick="event.stopPropagation(); openChatPhotoModal('${msg.image}')" style="max-width:220px; max-height:260px; border-radius:14px; display:block; margin-bottom:${safeText ? '6px' : '0'}; cursor:zoom-in;">`
+    : '';
 
   const threeDotsBlock = isMe
     ? `
@@ -459,7 +461,7 @@ function appendMessageToUI(msg) {
         ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
         oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}', this);"
-        style="cursor:pointer;">${safeText}</div>
+        style="cursor:pointer;">${imageHtml}${safeText}</div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         ${threeDotsBlock}
@@ -515,6 +517,59 @@ document.getElementById('chatForm').onsubmit = async function(e) {
     socket.emit('send-message', payload);
   }
 };
+function openChatPhotoModal(imgSrc) {
+  document.getElementById('photoViewerTitle').textContent = 'Shared Photo';
+  document.getElementById('photoViewerBody').innerHTML = `<img src="${imgSrc}" style="max-width:100%; max-height:420px; border-radius:12px;">`;
+  document.getElementById('photoChangeBtn').style.display = 'none';
+  document.getElementById('photoViewerOverlay').style.display = 'flex';
+}
+
+document.getElementById('chatImageInput')?.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file || !currentUser) return;
+  e.target.value = '';
+
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = async () => {
+      const canvas = document.createElement('canvas');
+      const maxSize = 1200;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxSize || h > maxSize) {
+        if (w > h) { h = Math.round((h * maxSize) / w); w = maxSize; }
+        else { w = Math.round((w * maxSize) / h); h = maxSize; }
+      }
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const compressedPhoto = canvas.toDataURL('image/jpeg', 0.85);
+
+      const payload = {
+        senderId: String(currentUser._id),
+        senderName: currentUser.name,
+        senderAvatar: currentUser.avatar || '',
+        senderColor: currentUser.color || '#0084ff',
+        receiverId: String(activeChat.id),
+        text: '',
+        image: compressedPhoto
+      };
+
+      try {
+        await fetch('/api/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      } catch (err) {
+        socket.emit('send-message', payload);
+      }
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+});
 function openForwardModal(text) {
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   forwardMessageText = text;
@@ -557,7 +612,6 @@ function openForwardModal(text) {
 function closeForwardModal() {
   document.getElementById('forwardOverlay').style.display = 'none';
 }
-
 function viewMyAvatar() {
   openPhotoViewer('My Profile Photo', currentUser.name, currentUser.avatar, currentUser.color, true);
 }
@@ -621,7 +675,6 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
-
 socket.on('connect', () => {
   if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
 });
@@ -669,7 +722,7 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
   if (u) u.avatar = avatar;
   renderUsersList();
 });
-// ================= TYPING INDICATOR BUBBLE =================
+
 (function injectTypingCSS() {
   if (document.getElementById('typingBubbleStyles')) return;
   const style = document.createElement('style');
@@ -718,8 +771,6 @@ socket.on('user-stop-typing', ({ room, senderId }) => {
     document.getElementById(`typing-${senderId}`)?.remove();
   }
 });
-
-// ================= WEBRTC 2-WAY VOICE & VIDEO CALL + TIMER (00:00) =================
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
@@ -822,7 +873,6 @@ function createPeerConnection(partnerId) {
 
   return pc;
 }
-
 window.startCall = async function(callType = 'video') {
   if (!activeChat || activeChat.id === 'global') {
     alert('Pumili muna ng kausap sa Private Chat.');
@@ -879,6 +929,7 @@ window.startCall = async function(callType = 'video') {
     endCallCleanup();
   }
 };
+
 window.acceptIncomingCall = async function() {
   stopRingtone();
   try {
@@ -925,7 +976,6 @@ window.acceptIncomingCall = async function() {
     endCallCleanup();
   }
 };
-
 window.declineIncomingCall = function() {
   stopRingtone();
   if (currentCallPartnerId) socket.emit('reject-call', { to: currentCallPartnerId });

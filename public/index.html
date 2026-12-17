@@ -8,6 +8,7 @@
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
+  <input type="file" id="chatImageInput" accept="image/*" style="display:none;">
 
   <div class="login-overlay" id="loginOverlay">
     <form class="login-card" id="loginForm">
@@ -127,7 +128,8 @@
     <div class="messages-area" id="messagesArea"></div>
 
     <form class="input-bar" id="chatForm">
-      <input type="text" id="messageInput" placeholder="Aa" autocomplete="off" required>
+      <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 10px;">📷</button>
+      <input type="text" id="messageInput" placeholder="Aa" autocomplete="off">
       <button type="submit" class="send-btn">Send</button>
     </form>
   </div>
@@ -139,6 +141,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=47"></script>
+  <script src="app.js?v=48"></script>
 </body>
 </html>
