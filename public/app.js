@@ -131,14 +131,19 @@ function renderUsersList() {
   if (globeIcon) {
     globeIcon.title = `${onlineCount} Online`;
     if (onlineCount >= 2) {
-      globeIcon.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:50%; background:radial-gradient(circle, rgba(255,215,0,0.45) 0%, rgba(255,165,0,0.15) 70%); box-shadow:0 0 12px #ffd700, 0 0 22px #ff9800; filter:drop-shadow(0 0 6px #ffd700); transform:scale(1.12); transition:all 0.3s ease;';
+      globeIcon.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; width:38px; height:38px; border-radius:50%; background:radial-gradient(circle, #ffe600 0%, #ffaa00 65%, rgba(255,140,0,0.4) 100%); box-shadow:0 0 14px #ffd700, 0 0 26px #ff8f00, inset 0 0 8px #fff59d; filter:sepia(100%) saturate(600%) brightness(1.15) hue-rotate(5deg) drop-shadow(0 0 8px #ffd700); transform:scale(1.16); transition:all 0.3s ease;';
     } else {
-      globeIcon.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:50%; filter:grayscale(85%) opacity(0.55); transform:scale(1); transition:all 0.3s ease;';
+      globeIcon.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; width:38px; height:38px; border-radius:50%; filter:grayscale(85%) opacity(0.55); transform:scale(1); transition:all 0.3s ease;';
     }
   }
 
-  if (activeChat.id === 'global') {
-    document.getElementById('headerName').textContent = `● ${onlineCount} Online`;
+  const headerNameEl = document.getElementById('headerName');
+  if (activeChat.id === 'global' && headerNameEl) {
+    if (onlineCount >= 2) {
+      headerNameEl.innerHTML = `<span style="color:#76ff03; text-shadow:0 0 10px rgba(118,255,3,0.9); font-weight:700;">● ${onlineCount} Online</span>`;
+    } else {
+      headerNameEl.textContent = `● ${onlineCount} Online`;
+    }
   }
 }
 (function injectBubbleAndReactionCSS() {
@@ -313,7 +318,12 @@ async function openChat(id, name, avatar, color, statusText) {
     const badge = document.getElementById('badge-global');
     if (badge) badge.style.display = 'none';
     const onlineCount = Math.max(1, onlineUserIds.length);
-    document.getElementById('headerName').textContent = `● ${onlineCount} Online`;
+    const headerNameEl = document.getElementById('headerName');
+    if (onlineCount >= 2) {
+      headerNameEl.innerHTML = `<span style="color:#76ff03; text-shadow:0 0 10px rgba(118,255,3,0.9); font-weight:700;">● ${onlineCount} Online</span>`;
+    } else {
+      headerNameEl.textContent = `● ${onlineCount} Online`;
+    }
     document.getElementById('headerStatus').style.display = 'none';
     document.getElementById('infoName').textContent = 'Global Messenger Room';
     document.getElementById('infoDesc').textContent = 'Lahat ng online ay kasali sa room na ito.';
