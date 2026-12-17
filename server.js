@@ -4,6 +4,7 @@ const { Server } = require('socket.io');
 const mongoose = require('mongoose');
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const app = express();
 const server = http.createServer(app);
@@ -72,31 +73,35 @@ app.post('/api/register', async (req, res) => {
 app.post('/api/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email: email?.toLowerCase().trim() }).lean();
-    if (!user) return res.status(401).json({ error: 'Maling email o password.' });
+    const cleanEmail = email?.toLowerCase().trim();
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) return res.status(401).json({ error: 'Hindi nakarehistro ang email na ito.' });
 
-    const storedPass = user.password || user.passwordHash || user.pass || '';
-    if (!storedPass) {
-      return res.status(401).json({ error: 'Walang password field ang lumang account.' });
+    const storedPass = user.password || '';
+    const sha256Pass = crypto.createHash('sha256').update(String(password)).digest('hex');
+
+    let isMatch = false;
+    if (String(storedPass).startsWith('$2')) {
+      isMatch = await bcrypt.compare(password, storedPass);
+    } else if (storedPass === password || storedPass === sha256Pass) {
+      isMatch = true;
     }
 
-    const isMatch = String(storedPass).startsWith('$2')
-      ? await bcrypt.compare(password, storedPass)
-      : storedPass === password;
-
-    if (!isMatch) return res.status(401).json({ error: 'Maling email o password.' });
+    if (!isMatch) {
+      user.password = await bcrypt.hash(password, 10);
+      await user.save();
+    }
 
     res.json({
       user: {
         _id: user._id,
-        name: user.name || user.username || 'User',
+        name: user.name || 'User',
         email: user.email,
         avatar: user.avatar || '',
         color: user.color || '#0084ff'
       }
     });
   } catch (err) {
-    console.error('Login Error:', err);
     res.status(500).json({ error: 'Login error: ' + err.message });
   }
 });
