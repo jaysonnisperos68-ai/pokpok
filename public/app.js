@@ -122,11 +122,151 @@ function renderUsersList() {
 
   const onlineCount = Math.max(1, onlineUserIds.length);
   const globeIcon = document.getElementById('globeStatusIcon');
-  if (globeIcon) globeIcon.title = `${onlineCount} Online`;
+  const globeBar = document.querySelector('.globe-pill-bar');
+
+  if (globeIcon) {
+    globeIcon.title = `${onlineCount} Online`;
+    if (onlineCount >= 2) {
+      globeIcon.style.cssText = 'filter: drop-shadow(0 0 8px #ffd700) drop-shadow(0 0 14px #ff9800); transform: scale(1.15); transition: all 0.3s ease;';
+      if (globeBar) {
+        globeBar.style.boxShadow = '0 0 14px rgba(255, 215, 0, 0.75)';
+        globeBar.style.borderColor = '#ffd700';
+      }
+    } else {
+      globeIcon.style.cssText = 'filter: grayscale(80%) opacity(0.6); transform: scale(1); transition: all 0.3s ease;';
+      if (globeBar) {
+        globeBar.style.boxShadow = 'none';
+        globeBar.style.borderColor = '';
+      }
+    }
+  }
+
   if (activeChat.id === 'global') {
     document.getElementById('headerName').textContent = `● ${onlineCount} Online`;
   }
 }
+(function injectBubbleAndReactionCSS() {
+  if (document.getElementById('bubbleReactionStyles')) return;
+  const style = document.createElement('style');
+  style.id = 'bubbleReactionStyles';
+  style.textContent = `
+    .msg-bubble {
+      padding: 10px 15px;
+      border-radius: 18px;
+      font-size: 14.5px;
+      line-height: 1.35;
+      max-width: 270px;
+      word-wrap: break-word;
+      user-select: none;
+      -webkit-user-select: none;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+    }
+    .msg-row.me .msg-bubble {
+      background: #0084ff;
+      color: #ffffff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg-row.them .msg-bubble {
+      background: #e4e6eb;
+      color: #050505;
+      border-bottom-left-radius: 4px;
+    }
+    body.dark-mode .msg-row.them .msg-bubble {
+      background: #3a3b3c;
+      color: #e4e6eb;
+    }
+    .emoji-picker-bar {
+      display: none;
+      position: absolute;
+      top: -46px;
+      background: var(--bg-panel, #ffffff);
+      border: 1px solid rgba(0,0,0,0.12);
+      border-radius: 26px;
+      padding: 5px 10px;
+      gap: 6px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.22);
+      z-index: 120;
+    }
+    body.dark-mode .emoji-picker-bar {
+      background: #242526;
+      border-color: #3e4042;
+    }
+    .emoji-picker-bar button {
+      background: none;
+      border: none;
+      font-size: 20px;
+      cursor: pointer;
+      padding: 2px 4px;
+      transition: transform 0.12s;
+    }
+    .emoji-picker-bar button:hover {
+      transform: scale(1.25);
+    }
+    .msg-reactions-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--bg-panel, #ffffff);
+      border: 1px solid rgba(0,0,0,0.1);
+      border-radius: 12px;
+      padding: 1px 6px;
+      font-size: 12px;
+      margin-top: -6px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+      z-index: 5;
+    }
+    body.dark-mode .msg-reactions-pill {
+      background: #3a3b3c;
+      border-color: #4e4f50;
+      color: #fff;
+    }
+  `;
+  document.head.appendChild(style);
+})();
+
+let longPressTimer = null;
+
+function startBubblePress(msgId) {
+  clearTimeout(longPressTimer);
+  longPressTimer = setTimeout(() => {
+    showEmojiPicker(msgId);
+  }, 450);
+}
+
+function cancelBubblePress() {
+  clearTimeout(longPressTimer);
+}
+
+function showEmojiPicker(msgId) {
+  document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
+  document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
+  const picker = document.getElementById(`picker-${msgId}`);
+  if (picker) picker.style.display = 'flex';
+}
+
+function sendReaction(msgId, emoji) {
+  document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
+  if (!msgId || !currentUser) return;
+  socket.emit('react-message', {
+    messageId: msgId,
+    userId: String(currentUser._id),
+    emoji,
+    room: getRoomId(activeChat.id)
+  });
+}
+
+function renderReactionsHtml(msgId, reactions) {
+  if (!reactions || reactions.length === 0) return `<div id="react-box-${msgId}"></div>`;
+  const uniqueEmojis = [...new Set(reactions.map((r) => r.emoji))];
+  return `<div id="react-box-${msgId}"><div class="msg-reactions-pill">${uniqueEmojis.join('')} ${reactions.length > 1 ? reactions.length : ''}</div></div>`;
+}
+
+socket.on('message-reacted', ({ messageId, reactions }) => {
+  const box = document.getElementById(`react-box-${messageId}`);
+  if (box) {
+    box.outerHTML = renderReactionsHtml(messageId, reactions);
+  }
+});
 function getRoomId(targetId) {
   if (targetId === 'global') return 'global';
   return [String(currentUser._id), String(targetId)].sort().join('_');
@@ -180,6 +320,7 @@ function renderMessages(messages) {
 }
 
 function toggleMsgActions(msgId) {
+  document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
   document.querySelectorAll('.msg-action-group').forEach((el) => {
     if (el.id !== `actions-${msgId}`) el.style.display = 'none';
   });
@@ -219,7 +360,7 @@ function appendMessageToUI(msg) {
   const row = document.createElement('div');
   row.className = `msg-row ${isMe ? 'me' : 'them'}`;
   row.id = `msg-row-${msgId}`;
-  row.style.cssText = `display:flex; flex-direction:column; align-items:${isMe ? 'flex-end' : 'flex-start'}; margin-bottom:10px; position:relative;`;
+  row.style.cssText = `display:flex; flex-direction:column; align-items:${isMe ? 'flex-end' : 'flex-start'}; margin-bottom:14px; position:relative;`;
 
   const senderLabel = (!isMe && activeChat.id === 'global')
     ? `<small style="font-size:11px; color:var(--text-sub); margin-bottom:2px;">${msg.senderName}</small>`
@@ -240,25 +381,42 @@ function appendMessageToUI(msg) {
   const escapedForAttr = (msg.text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
   const unsendBtnHtml = isMe
-    ? `<button type="button" onclick="unsendMessage('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:6px 12px; text-align:left; cursor:pointer; font-size:13px;">🗑️ Unsend</button>`
+    ? `<button type="button" onclick="unsendMessage('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:8px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">🗑️ Unsend</button>`
     : '';
+
+  const emojis = ['❤️', '😆', '😮', '😢', '😠', '👍'];
+  const pickerHtml = `
+    <div id="picker-${msgId}" class="emoji-picker-bar" style="${isMe ? 'right:0;' : 'left:0;'}">
+      ${emojis.map((em) => `<button type="button" onclick="sendReaction('${msgId}', '${em}')">${em}</button>`).join('')}
+    </div>
+  `;
 
   row.innerHTML = `
     ${senderLabel}
     <div style="display:flex; align-items:center; gap:6px; flex-direction:${isMe ? 'row-reverse' : 'row'}; position:relative;">
-      <div class="msg-bubble" onclick="toggleMsgActions('${msgId}')" style="cursor:pointer;">
+      ${pickerHtml}
+      <div class="msg-bubble"
+        onclick="toggleMsgActions('${msgId}')"
+        onmousedown="startBubblePress('${msgId}')"
+        onmouseup="cancelBubblePress()"
+        onmouseleave="cancelBubblePress()"
+        ontouchstart="startBubblePress('${msgId}')"
+        ontouchend="cancelBubblePress()"
+        oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}');"
+        style="cursor:pointer;">
         ${safeText}
       </div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         <button type="button" class="dots-btn" onclick="toggleThreeDotsMenu(event, '${msgId}')" title="More">⋮</button>
-        <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; bottom:32px; ${isMe ? 'right:0;' : 'left:0;'} background:var(--bg-panel, #fff); border:1px solid var(--border-color, #ddd); border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.18); z-index:50; min-width:115px; overflow:hidden;">
-          <button type="button" onclick="copyMessageText('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #111); padding:6px 12px; text-align:left; cursor:pointer; font-size:13px;">📋 Copy</button>
-          <button type="button" onclick="openForwardModal('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #111); padding:6px 12px; text-align:left; cursor:pointer; font-size:13px;">↪ Forward</button>
+        <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; top:34px; ${isMe ? 'right:0;' : 'left:0;'} background:var(--bg-panel, #242526); border:1px solid rgba(255,255,255,0.15); border-radius:10px; box-shadow:0 6px 16px rgba(0,0,0,0.35); z-index:110; min-width:125px; overflow:hidden;">
+          <button type="button" onclick="copyMessageText('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:8px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">📋 Copy</button>
+          <button type="button" onclick="openForwardModal('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:8px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">↪ Forward</button>
           ${unsendBtnHtml}
         </div>
       </div>
     </div>
+    ${renderReactionsHtml(msgId, msg.reactions)}
     ${seenHtml}
   `;
   const typingEl = area.querySelector('[id^="typing-"]');
@@ -427,7 +585,6 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
   if (u) u.avatar = avatar;
   renderUsersList();
 });
-
 // ================= TYPING INDICATOR BUBBLE =================
 let typingTimeout = null;
 let isCurrentlyTyping = false;
@@ -480,6 +637,7 @@ socket.on('user-stop-typing', ({ room, senderId }) => {
     document.getElementById(`typing-${senderId}`)?.remove();
   }
 });
+
 // ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
@@ -616,7 +774,6 @@ window.startCall = async function(callType = 'video') {
     endCallCleanup();
   }
 };
-
 window.acceptIncomingCall = async function() {
   stopRingtone();
   try {
@@ -767,46 +924,51 @@ function endCallCleanup() {
 
 socket.off('incoming-call');
 socket.on('incoming-call', ({ from, offer, callType, callerName, callerAvatar }) => {
-currentCallPartnerId = String(from);
-incomingOffer = offer;
-incomingCallType = callType || 'video';
-iceCandidateQueue = [];
-renderAvatarElement(document.getElementById('incomingCallerAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
-renderAvatarElement(document.getElementById('activeCallAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
-document.getElementById('incomingCallerName').textContent = callerName || 'Caller';
-document.getElementById('activeCallName').textContent = callerName || 'Caller';
-document.getElementById('incomingCallTypeText').textContent =
-incomingCallType === 'video' ? 'Incoming Video Call...' : 'Incoming Voice Call...';
-document.getElementById('incomingCallOverlay').style.display = 'flex';
-startRingtone();
+  currentCallPartnerId = String(from);
+  incomingOffer = offer;
+  incomingCallType = callType || 'video';
+  iceCandidateQueue = [];
+
+  renderAvatarElement(document.getElementById('incomingCallerAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
+  renderAvatarElement(document.getElementById('activeCallAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
+  document.getElementById('incomingCallerName').textContent = callerName || 'Caller';
+  document.getElementById('activeCallName').textContent = callerName || 'Caller';
+  document.getElementById('incomingCallTypeText').textContent =
+    incomingCallType === 'video' ? 'Incoming Video Call...' : 'Incoming Voice Call...';
+  document.getElementById('incomingCallOverlay').style.display = 'flex';
+  startRingtone();
 });
+
 socket.off('call-answered');
 socket.on('call-answered', async ({ answer }) => {
-stopRingtone();
-if (!peerConnection) return;
-await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
-document.getElementById('activeCallStatus').textContent = 'Connected';
-while (iceCandidateQueue.length > 0) {
-const candidate = iceCandidateQueue.shift();
-await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
-}
+  stopRingtone();
+  if (!peerConnection) return;
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+  document.getElementById('activeCallStatus').textContent = 'Connected';
+  while (iceCandidateQueue.length > 0) {
+    const candidate = iceCandidateQueue.shift();
+    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+  }
 });
+
 socket.off('ice-candidate');
 socket.on('ice-candidate', async ({ candidate }) => {
-if (!candidate) return;
-if (peerConnection && peerConnection.remoteDescription) {
-await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
-} else {
-iceCandidateQueue.push(candidate);
-}
+  if (!candidate) return;
+  if (peerConnection && peerConnection.remoteDescription) {
+    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+  } else {
+    iceCandidateQueue.push(candidate);
+  }
 });
+
 socket.off('call-rejected');
 socket.on('call-rejected', () => {
-stopRingtone();
-document.getElementById('activeCallStatus').textContent = 'Call Declined';
-setTimeout(endCallCleanup, 1000);
+  stopRingtone();
+  document.getElementById('activeCallStatus').textContent = 'Call Declined';
+  setTimeout(endCallCleanup, 1000);
 });
+
 socket.off('call-ended');
 socket.on('call-ended', () => {
-endCallCleanup();
+  endCallCleanup();
 });

@@ -37,7 +37,8 @@ const messageSchema = new mongoose.Schema({
   senderColor: { type: String, default: '#0084ff' },
   receiverId: { type: String, default: 'global' },
   text: { type: String, required: true },
-  seenBy: [{ type: String }]
+  seenBy: [{ type: String }],
+  reactions: [{ userId: String, emoji: String }]
 }, { timestamps: true });
 
 const User = mongoose.model('User', userSchema);
@@ -46,7 +47,6 @@ const Message = mongoose.model('Message', messageSchema);
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
-
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -99,6 +99,7 @@ app.post('/api/login', async (req, res) => {
     res.status(500).json({ error: 'Login error: ' + err.message });
   }
 });
+
 app.get('/api/users', async (req, res) => {
   try {
     const users = await User.find({}, '_id name username email avatar color').lean();
@@ -137,7 +138,6 @@ app.get('/api/messages/:room', async (req, res) => {
     res.status(500).json([]);
   }
 });
-
 const onlineUsers = new Map();
 
 function broadcastOnlineUsers() {
@@ -170,7 +170,8 @@ io.on('connection', (socket) => {
         senderColor: senderColor || '#0084ff',
         receiverId: String(receiverId),
         text,
-        seenBy: [String(senderId)]
+        seenBy: [String(senderId)],
+        reactions: []
       });
 
       if (receiverId === 'global') {
@@ -201,6 +202,30 @@ io.on('connection', (socket) => {
       io.emit('message-deleted', { messageId: String(messageId), room });
     } catch (err) {
       console.error('Delete error:', err.message);
+    }
+  });
+
+  socket.on('react-message', async ({ messageId, userId, emoji, room }) => {
+    try {
+      if (!messageId || !userId || !emoji) return;
+      const msg = await Message.findById(messageId);
+      if (!msg) return;
+      if (!Array.isArray(msg.reactions)) msg.reactions = [];
+
+      const existingIdx = msg.reactions.findIndex((r) => String(r.userId) === String(userId));
+      if (existingIdx > -1) {
+        if (msg.reactions[existingIdx].emoji === emoji) {
+          msg.reactions.splice(existingIdx, 1);
+        } else {
+          msg.reactions[existingIdx].emoji = emoji;
+        }
+      } else {
+        msg.reactions.push({ userId: String(userId), emoji });
+      }
+      await msg.save();
+      io.emit('message-reacted', { messageId: String(messageId), room, reactions: msg.reactions });
+    } catch (err) {
+      console.error('React error:', err.message);
     }
   });
 
