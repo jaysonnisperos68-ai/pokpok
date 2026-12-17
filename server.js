@@ -72,24 +72,47 @@ app.post('/api/register', async (req, res) => {
 app.post('/api/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email: email?.toLowerCase().trim() });
+    const user = await User.findOne({ email: email?.toLowerCase().trim() }).lean();
     if (!user) return res.status(401).json({ error: 'Maling email o password.' });
 
-    const isMatch = user.password.startsWith('$2')
-      ? await bcrypt.compare(password, user.password)
-      : user.password === password;
+    const storedPass = user.password || user.passwordHash || user.pass || '';
+    if (!storedPass) {
+      return res.status(401).json({ error: 'Walang password field ang lumang account.' });
+    }
+
+    const isMatch = String(storedPass).startsWith('$2')
+      ? await bcrypt.compare(password, storedPass)
+      : storedPass === password;
 
     if (!isMatch) return res.status(401).json({ error: 'Maling email o password.' });
 
-    res.json({ user: { _id: user._id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } });
+    res.json({
+      user: {
+        _id: user._id,
+        name: user.name || user.username || 'User',
+        email: user.email,
+        avatar: user.avatar || '',
+        color: user.color || '#0084ff'
+      }
+    });
   } catch (err) {
-    res.status(500).json({ error: 'Server error sa pag-login.' });
+    console.error('Login Error:', err);
+    res.status(500).json({ error: 'Login error: ' + err.message });
   }
 });
 app.get('/api/users', async (req, res) => {
   try {
-    const users = await User.find({}, '_id name email avatar color').sort({ name: 1 });
-    res.json(users);
+    const users = await User.find({}, '_id name username email avatar color').lean();
+    const formatted = users
+      .map((u) => ({
+        _id: u._id,
+        name: u.name || u.username || 'User',
+        email: u.email,
+        avatar: u.avatar || '',
+        color: u.color || '#0084ff'
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.json(formatted);
   } catch (err) {
     res.status(500).json([]);
   }
