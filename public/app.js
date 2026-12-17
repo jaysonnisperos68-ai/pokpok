@@ -179,16 +179,47 @@ function renderMessages(messages) {
   area.scrollTop = area.scrollHeight;
 }
 
+function toggleMsgActions(msgId) {
+  document.querySelectorAll('.msg-action-group').forEach((el) => {
+    if (el.id !== `actions-${msgId}`) el.style.display = 'none';
+  });
+  document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
+  const target = document.getElementById(`actions-${msgId}`);
+  if (target) {
+    target.style.display = target.style.display === 'flex' ? 'none' : 'flex';
+  }
+}
+
+function toggleThreeDotsMenu(e, msgId) {
+  e.stopPropagation();
+  const menu = document.getElementById(`menu-${msgId}`);
+  document.querySelectorAll('.msg-dropdown-menu').forEach((el) => {
+    if (el.id !== `menu-${msgId}`) el.style.display = 'none';
+  });
+  if (menu) {
+    menu.style.display = menu.style.display === 'flex' ? 'none' : 'flex';
+  }
+}
+
+function copyMessageText(text) {
+  navigator.clipboard?.writeText(text);
+  document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
+}
+
+function unsendMessage(msgId) {
+  if (!msgId) return;
+  socket.emit('delete-message', { messageId: msgId, room: getRoomId(activeChat.id) });
+}
+
 function appendMessageToUI(msg) {
   const area = document.getElementById('messagesArea');
   const isMe = String(msg.senderId) === String(currentUser._id);
+  const msgId = String(msg._id || Date.now() + Math.random());
 
   const row = document.createElement('div');
   row.className = `msg-row ${isMe ? 'me' : 'them'}`;
-  row.style.display = 'flex';
-  row.style.flexDirection = 'column';
-  row.style.alignItems = isMe ? 'flex-end' : 'flex-start';
-  row.style.marginBottom = '10px';
+  row.id = `msg-row-${msgId}`;
+  row.style.cssText = `display:flex; flex-direction:column; align-items:${isMe ? 'flex-end' : 'flex-start'}; margin-bottom:10px; position:relative;`;
 
   const senderLabel = (!isMe && activeChat.id === 'global')
     ? `<small style="font-size:11px; color:var(--text-sub); margin-bottom:2px;">${msg.senderName}</small>`
@@ -205,16 +236,28 @@ function appendMessageToUI(msg) {
       }).join('')}</div>`
     : '';
 
-  const safeText = msg.text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const escapedForAttr = msg.text.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  const safeText = (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escapedForAttr = (msg.text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
+  const unsendBtnHtml = isMe
+    ? `<button type="button" onclick="unsendMessage('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:6px 12px; text-align:left; cursor:pointer; font-size:13px;">🗑️ Unsend</button>`
+    : '';
 
   row.innerHTML = `
     ${senderLabel}
-    <div style="display:flex; align-items:center; gap:6px; flex-direction:${isMe ? 'row-reverse' : 'row'};">
-      <div class="msg-bubble" onclick="this.parentElement.querySelector('.msg-dots').style.display='inline-block'" style="cursor:pointer;">
+    <div style="display:flex; align-items:center; gap:6px; flex-direction:${isMe ? 'row-reverse' : 'row'}; position:relative;">
+      <div class="msg-bubble" onclick="toggleMsgActions('${msgId}')" style="cursor:pointer;">
         ${safeText}
       </div>
-      <button type="button" class="dots-btn msg-dots" style="display:none;" onclick="openForwardModal('${escapedForAttr}')" title="Forward">⋮</button>
+      <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
+        <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
+        <button type="button" class="dots-btn" onclick="toggleThreeDotsMenu(event, '${msgId}')" title="More">⋮</button>
+        <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; bottom:32px; ${isMe ? 'right:0;' : 'left:0;'} background:var(--bg-panel, #fff); border:1px solid var(--border-color, #ddd); border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.18); z-index:50; min-width:115px; overflow:hidden;">
+          <button type="button" onclick="copyMessageText('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #111); padding:6px 12px; text-align:left; cursor:pointer; font-size:13px;">📋 Copy</button>
+          <button type="button" onclick="openForwardModal('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #111); padding:6px 12px; text-align:left; cursor:pointer; font-size:13px;">↪ Forward</button>
+          ${unsendBtnHtml}
+        </div>
+      </div>
     </div>
     ${seenHtml}
   `;
@@ -224,24 +267,30 @@ function appendMessageToUI(msg) {
   area.scrollTop = area.scrollHeight;
 }
 
-document.getElementById('chatForm').addEventListener('submit', (e) => {
+document.getElementById('chatForm').onsubmit = function(e) {
   e.preventDefault();
   const input = document.getElementById('messageInput');
   const text = input.value.trim();
   if (!text || !currentUser) return;
 
+  if (isCurrentlyTyping) {
+    isCurrentlyTyping = false;
+    clearTimeout(typingTimeout);
+    socket.emit('stop-typing', { senderId: currentUser._id, receiverId: activeChat.id });
+  }
+
   socket.emit('send-message', {
-    senderId: currentUser._id,
+    senderId: String(currentUser._id),
     senderName: currentUser.name,
     senderAvatar: currentUser.avatar || '',
     senderColor: currentUser.color || '#0084ff',
-    receiverId: activeChat.id,
+    receiverId: String(activeChat.id),
     text
   });
   input.value = '';
-});
-
+};
 function openForwardModal(text) {
+  document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   forwardMessageText = text;
   document.getElementById('forwardPreviewText').textContent = text;
   const list = document.getElementById('forwardContactsList');
@@ -256,7 +305,7 @@ function openForwardModal(text) {
     btn.innerHTML = `<span>${t.name}</span><span style="color:#0084ff;font-weight:600;">Send</span>`;
     btn.onclick = () => {
       socket.emit('send-message', {
-        senderId: currentUser._id,
+        senderId: String(currentUser._id),
         senderName: currentUser.name,
         senderAvatar: currentUser.avatar || '',
         senderColor: currentUser.color || '#0084ff',
@@ -337,6 +386,7 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
+
 socket.on('connect', () => {
   if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
 });
@@ -358,6 +408,10 @@ socket.on('new-message', (msg) => {
     const badge = document.getElementById('badge-global');
     if (badge) badge.style.display = 'inline-block';
   }
+});
+
+socket.on('message-deleted', ({ messageId }) => {
+  document.getElementById(`msg-row-${messageId}`)?.remove();
 });
 
 socket.on('messages-seen', async ({ room }) => {
@@ -392,7 +446,7 @@ let isCurrentlyTyping = false;
   document.head.appendChild(style);
 })();
 
-document.getElementById('messageInput')?.addEventListener('input', () => {
+document.getElementById('messageInput').oninput = function() {
   if (!currentUser || !activeChat) return;
   if (!isCurrentlyTyping) {
     isCurrentlyTyping = true;
@@ -403,15 +457,7 @@ document.getElementById('messageInput')?.addEventListener('input', () => {
     isCurrentlyTyping = false;
     socket.emit('stop-typing', { senderId: currentUser._id, receiverId: activeChat.id });
   }, 1500);
-});
-
-document.getElementById('chatForm')?.addEventListener('submit', () => {
-  if (isCurrentlyTyping && currentUser && activeChat) {
-    isCurrentlyTyping = false;
-    clearTimeout(typingTimeout);
-    socket.emit('stop-typing', { senderId: currentUser._id, receiverId: activeChat.id });
-  }
-});
+};
 
 socket.on('user-typing', ({ room, senderId, senderName }) => {
   if (String(senderId) === String(currentUser._id) || room !== getRoomId(activeChat.id)) return;
@@ -570,6 +616,7 @@ window.startCall = async function(callType = 'video') {
     endCallCleanup();
   }
 };
+
 window.acceptIncomingCall = async function() {
   stopRingtone();
   try {
@@ -720,51 +767,46 @@ function endCallCleanup() {
 
 socket.off('incoming-call');
 socket.on('incoming-call', ({ from, offer, callType, callerName, callerAvatar }) => {
-  currentCallPartnerId = String(from);
-  incomingOffer = offer;
-  incomingCallType = callType || 'video';
-  iceCandidateQueue = [];
-
-  renderAvatarElement(document.getElementById('incomingCallerAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
-  renderAvatarElement(document.getElementById('activeCallAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
-  document.getElementById('incomingCallerName').textContent = callerName || 'Caller';
-  document.getElementById('activeCallName').textContent = callerName || 'Caller';
-  document.getElementById('incomingCallTypeText').textContent =
-    incomingCallType === 'video' ? 'Incoming Video Call...' : 'Incoming Voice Call...';
-  document.getElementById('incomingCallOverlay').style.display = 'flex';
-  startRingtone();
+currentCallPartnerId = String(from);
+incomingOffer = offer;
+incomingCallType = callType || 'video';
+iceCandidateQueue = [];
+renderAvatarElement(document.getElementById('incomingCallerAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
+renderAvatarElement(document.getElementById('activeCallAvatar'), callerName || 'Caller', callerAvatar || '', '#0084ff');
+document.getElementById('incomingCallerName').textContent = callerName || 'Caller';
+document.getElementById('activeCallName').textContent = callerName || 'Caller';
+document.getElementById('incomingCallTypeText').textContent =
+incomingCallType === 'video' ? 'Incoming Video Call...' : 'Incoming Voice Call...';
+document.getElementById('incomingCallOverlay').style.display = 'flex';
+startRingtone();
 });
-
 socket.off('call-answered');
 socket.on('call-answered', async ({ answer }) => {
-  stopRingtone();
-  if (!peerConnection) return;
-  await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
-  document.getElementById('activeCallStatus').textContent = 'Connected';
-  while (iceCandidateQueue.length > 0) {
-    const candidate = iceCandidateQueue.shift();
-    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
-  }
+stopRingtone();
+if (!peerConnection) return;
+await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+document.getElementById('activeCallStatus').textContent = 'Connected';
+while (iceCandidateQueue.length > 0) {
+const candidate = iceCandidateQueue.shift();
+await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+}
 });
-
 socket.off('ice-candidate');
 socket.on('ice-candidate', async ({ candidate }) => {
-  if (!candidate) return;
-  if (peerConnection && peerConnection.remoteDescription) {
-    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
-  } else {
-    iceCandidateQueue.push(candidate);
-  }
+if (!candidate) return;
+if (peerConnection && peerConnection.remoteDescription) {
+await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+} else {
+iceCandidateQueue.push(candidate);
+}
 });
-
 socket.off('call-rejected');
 socket.on('call-rejected', () => {
-  stopRingtone();
-  document.getElementById('activeCallStatus').textContent = 'Call Declined';
-  setTimeout(endCallCleanup, 1000);
+stopRingtone();
+document.getElementById('activeCallStatus').textContent = 'Call Declined';
+setTimeout(endCallCleanup, 1000);
 });
-
 socket.off('call-ended');
 socket.on('call-ended', () => {
-  endCallCleanup();
+endCallCleanup();
 });

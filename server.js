@@ -20,6 +20,7 @@ const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 mongoose.connect(MONGO_URI)
   .then(() => console.log('MongoDB Atlas Connected'))
   .catch((err) => console.error('MongoDB Error:', err.message));
+
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -136,6 +137,7 @@ app.get('/api/messages/:room', async (req, res) => {
     res.status(500).json([]);
   }
 });
+
 const onlineUsers = new Map();
 
 function broadcastOnlineUsers() {
@@ -189,6 +191,16 @@ io.on('connection', (socket) => {
       io.emit('messages-seen', { room, userId: uid });
     } catch (err) {
       console.error('Seen error:', err.message);
+    }
+  });
+
+  socket.on('delete-message', async ({ messageId, room }) => {
+    try {
+      if (!messageId) return;
+      await Message.findByIdAndDelete(messageId);
+      io.emit('message-deleted', { messageId: String(messageId), room });
+    } catch (err) {
+      console.error('Delete error:', err.message);
     }
   });
 
