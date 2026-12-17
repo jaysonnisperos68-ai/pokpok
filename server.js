@@ -18,7 +18,13 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 mongoose.connect(MONGO_URI)
-  .then(() => console.log('MongoDB Atlas Connected'))
+  .then(async () => {
+    console.log('MongoDB Atlas Connected');
+    try {
+      await mongoose.connection.db.collection('messages').dropIndex('msgId_1');
+      console.log('Dropped legacy msgId_1 unique index');
+    } catch (e) {}
+  })
   .catch((err) => console.error('MongoDB Error:', err.message));
 
 const userSchema = new mongoose.Schema({
@@ -30,6 +36,7 @@ const userSchema = new mongoose.Schema({
 }, { timestamps: true, strict: false });
 
 const messageSchema = new mongoose.Schema({
+  msgId: { type: String },
   room: { type: String, index: true },
   senderId: { type: String },
   senderName: { type: String },
@@ -48,19 +55,32 @@ function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
 
-function normalizeMessage(doc) {
+function normalizeMessage(doc, emailToIdMap = {}) {
   const m = doc.toObject ? doc.toObject() : doc;
+  const fromEmail = (m.fromEmail || '').toLowerCase().trim();
+  const toEmail = (m.toEmail || '').toLowerCase().trim();
+
+  const resolvedSenderId = m.senderId || emailToIdMap[fromEmail] || m.sender || m.from || '';
+  const resolvedReceiverId = m.receiverId || emailToIdMap[toEmail] || m.receiver || m.to || 'global';
+
+  let normalizedReactions = [];
+  if (Array.isArray(m.reactions)) {
+    normalizedReactions = m.reactions;
+  } else if (m.reactions && typeof m.reactions === 'object') {
+    normalizedReactions = Object.entries(m.reactions).map(([k, v]) => ({ userId: k, emoji: String(v) }));
+  }
+
   return {
     _id: m._id,
     room: m.room || 'global',
-    senderId: String(m.senderId || m.sender || m.from || ''),
-    senderName: m.senderName || m.username || m.name || 'User',
+    senderId: String(resolvedSenderId),
+    senderName: m.senderName || m.fromName || m.username || m.name || 'User',
     senderAvatar: m.senderAvatar || '',
     senderColor: m.senderColor || '#0084ff',
-    receiverId: String(m.receiverId || m.receiver || m.to || 'global'),
+    receiverId: String(resolvedReceiverId),
     text: m.text || m.message || m.content || '',
     seenBy: Array.isArray(m.seenBy) ? m.seenBy : [],
-    reactions: Array.isArray(m.reactions) ? m.reactions : [],
+    reactions: normalizedReactions,
     createdAt: m.createdAt || m.timestamp || new Date()
   };
 }
@@ -156,6 +176,7 @@ app.post('/api/messages', async (req, res) => {
     const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
 
     const saved = await Message.create({
+      msgId: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       room,
       senderId: String(senderId),
       senderName: senderName || 'User',
@@ -178,88 +199,68 @@ app.post('/api/messages', async (req, res) => {
 app.get('/api/messages/:room', async (req, res) => {
   try {
     const roomParam = req.params.room;
-    const db = mongoose.connection.db;
+    const allUsers = await User.find({}, '_id name username email').lean();
+    const emailToIdMap = {};
+    allUsers.forEach((u) => {
+      if (u.email) emailToIdMap[u.email.toLowerCase().trim()] = String(u._id);
+    });
 
     if (roomParam === 'global') {
       const docs = await Message.find({
         $or: [
           { room: 'global' },
           { receiverId: 'global' },
-          { receiver: 'global' },
+          { toEmail: 'global' },
           { room: { $exists: false } }
         ]
       }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
 
-      return res.json(docs.map(normalizeMessage).filter((m) => m.text));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text));
     }
 
     const parts = roomParam.split('_');
     if (parts.length === 2) {
       const [id1, id2] = parts;
+      const u1 = allUsers.find((u) => String(u._id) === String(id1));
+      const u2 = allUsers.find((u) => String(u._id) === String(id2));
 
-      const u1 = await User.findById(id1).lean().catch(() => null);
-      const u2 = await User.findById(id2).lean().catch(() => null);
+      const e1 = u1?.email?.toLowerCase().trim();
+      const e2 = u2?.email?.toLowerCase().trim();
 
-      const u1Variants = [id1];
-      const u2Variants = [id2];
+      const roomCandidates = [
+        `${id1}_${id2}`,
+        `${id2}_${id1}`,
+        `private_${id1}_${id2}`,
+        `private_${id2}_${id1}`
+      ];
 
-      if (u1) {
-        const sameU1 = await User.find({
-          $or: [
-            ...(u1.email ? [{ email: u1.email }] : []),
-            ...(u1.name ? [{ name: u1.name }] : [])
-          ]
-        }).lean();
-        sameU1.forEach((x) => u1Variants.push(String(x._id)));
+      if (e1 && e2) {
+        roomCandidates.push(`${e1}__${e2}`, `${e2}__${e1}`, `${e1}_${e2}`, `${e2}_${e1}`);
       }
 
-      if (u2) {
-        const sameU2 = await User.find({
-          $or: [
-            ...(u2.email ? [{ email: u2.email }] : []),
-            ...(u2.name ? [{ name: u2.name }] : [])
-          ]
-        }).lean();
-        sameU2.forEach((x) => u2Variants.push(String(x._id)));
+      const orConditions = [
+        { room: { $in: roomCandidates } },
+        { senderId: id1, receiverId: id2 },
+        { senderId: id2, receiverId: id1 }
+      ];
+
+      if (e1 && e2) {
+        orConditions.push(
+          { fromEmail: e1, toEmail: e2 },
+          { fromEmail: e2, toEmail: e1 }
+        );
       }
 
-      const roomCandidates = [];
-      u1Variants.forEach((a) => {
-        u2Variants.forEach((b) => {
-          roomCandidates.push(`${a}_${b}`, `${b}_${a}`, `private_${a}_${b}`, `private_${b}_${a}`, `${a}-${b}`, `${b}-${a}`);
-        });
-      });
+      const docs = await Message.find({ $or: orConditions })
+        .sort({ createdAt: 1, _id: 1 })
+        .limit(500)
+        .lean();
 
-      const query = {
-        $or: [
-          { room: { $in: roomCandidates } },
-          { senderId: { $in: u1Variants }, receiverId: { $in: u2Variants } },
-          { senderId: { $in: u2Variants }, receiverId: { $in: u1Variants } },
-          { sender: { $in: u1Variants }, receiver: { $in: u2Variants } },
-          { sender: { $in: u2Variants }, receiver: { $in: u1Variants } }
-        ]
-      };
-
-      let docs = await Message.find(query).sort({ createdAt: 1, _id: 1 }).limit(500).lean();
-
-      if (db) {
-        const collections = await db.listCollections().toArray();
-        for (const col of collections) {
-          if (['chats', 'privatemessages', 'chatmessages'].includes(col.name.toLowerCase())) {
-            const extra = await db.collection(col.name).find(query).toArray();
-            docs = docs.concat(extra);
-          }
-        }
-      }
-
-      const normalized = docs.map(normalizeMessage).filter((m) => m.text);
-      normalized.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
-
-      return res.json(normalized);
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text));
     }
 
     const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
-    res.json(docs.map(normalizeMessage).filter((m) => m.text));
+    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text));
   } catch (err) {
     console.error('Load messages error:', err.message);
     res.status(500).json([]);
@@ -292,6 +293,7 @@ io.on('connection', (socket) => {
       const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
 
       const saved = await Message.create({
+        msgId: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
         room,
         senderId: String(senderId),
         senderName: senderName || 'User',
