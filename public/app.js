@@ -130,7 +130,6 @@ function renderUsersList() {
     document.getElementById('headerName').textContent = `● ${onlineCount} Online`;
   }
 }
-
 function getRoomId(targetId) {
   if (targetId === 'global') return 'global';
   return [String(currentUser._id), String(targetId)].sort().join('_');
@@ -175,6 +174,7 @@ async function openChat(id, name, avatar, color, statusText) {
   renderMessages(messages);
   socket.emit('mark-seen', { room, userId: currentUser._id });
 }
+
 function renderMessages(messages) {
   const area = document.getElementById('messagesArea');
   area.innerHTML = '';
@@ -224,7 +224,6 @@ function appendMessageToUI(msg) {
   area.appendChild(row);
   area.scrollTop = area.scrollHeight;
 }
-
 document.getElementById('chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = document.getElementById('messageInput');
@@ -378,22 +377,23 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
 });
 
 // ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
+const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
-    { urls: atob('c3R1bjpzdHVuLmwuZ29vZ2xlLmNvbToxOTMwMg==') },
-    { urls: atob('c3R1bjpzdHVuMS5sLmdvb2dsZS5jb206MTkzMDI=') },
+    { urls: 'stun:stun.l.' + gHost + ':19302' },
+    { urls: 'stun:stun1.l.' + gHost + ':19302' },
     {
-      urls: atob('dHVybjpvcGVucmVsYXkubWV0ZXJlZC5jYTo4MA=='),
+      urls: 'turn:openrelay.metered.ca:80',
       username: 'openrelayproject',
       credential: 'openrelayproject'
     },
     {
-      urls: atob('dHVybjpvcGVucmVsYXkubWV0ZXJlZC5jYTo0NDM='),
+      urls: 'turn:openrelay.metered.ca:443',
       username: 'openrelayproject',
       credential: 'openrelayproject'
     },
     {
-      urls: atob('dHVybjpvcGVucmVsYXkubWV0ZXJlZC5jYTo0NDM/dHJhbnNwb3J0PXRjcA=='),
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
       username: 'openrelayproject',
       credential: 'openrelayproject'
     }
@@ -409,6 +409,8 @@ let incomingOffer = null;
 let incomingCallType = 'video';
 let iceCandidateQueue = [];
 let ringtoneInterval = null;
+let isSpeakerOn = true;
+let currentFacingMode = 'user';
 
 function startRingtone() {
   stopRingtone();
@@ -439,16 +441,6 @@ function stopRingtone() {
     ringtoneInterval = null;
   }
 }
-async function getMediaStream(callType) {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error('Hindi suportado ng browser o hindi HTTPS ang site.');
-  }
-  const constraints = callType === 'video'
-    ? { audio: true, video: true }
-    : { audio: true, video: false };
-  return await navigator.mediaDevices.getUserMedia(constraints);
-}
-
 function createPeerConnection(partnerId) {
   const pc = new RTCPeerConnection(rtcConfig);
   remoteStream = new MediaStream();
@@ -482,7 +474,7 @@ function createPeerConnection(partnerId) {
   return pc;
 }
 
-async function startCall(callType = 'video') {
+window.startCall = async function(callType = 'video') {
   if (!activeChat || activeChat.id === 'global') {
     alert('Pumili muna ng kausap sa Private Chat.');
     return;
@@ -490,13 +482,19 @@ async function startCall(callType = 'video') {
 
   currentCallPartnerId = String(activeChat.id);
   iceCandidateQueue = [];
+  currentFacingMode = 'user';
+  isSpeakerOn = true;
+
   renderAvatarElement(document.getElementById('activeCallAvatar'), activeChat.name, activeChat.avatar, activeChat.color);
   document.getElementById('activeCallName').textContent = activeChat.name;
   document.getElementById('activeCallStatus').textContent = 'Opening camera...';
   document.getElementById('activeCallOverlay').style.display = 'flex';
 
   try {
-    localStream = await getMediaStream(callType);
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: callType === 'video' ? { facingMode: 'user' } : false
+    });
 
     const localVideo = document.getElementById('localVideo');
     const remoteVideo = document.getElementById('remoteVideo');
@@ -505,8 +503,8 @@ async function startCall(callType = 'video') {
     if (localVideo && callType === 'video') {
       localVideo.srcObject = localStream;
       localVideo.muted = true;
-      localVideo.setAttribute('playsinline', '');
-      localVideo.style.cssText = 'display:block; position:fixed; bottom:100px; right:20px; width:130px; height:180px; object-fit:cover; border-radius:12px; border:2px solid #fff; z-index:10002; background:#000;';
+      localVideo.playsInline = true;
+      localVideo.style.cssText = 'display:block; position:fixed; bottom:110px; right:20px; width:130px; height:180px; object-fit:cover; border-radius:12px; border:2px solid #fff; z-index:10002; background:#000;';
       await localVideo.play();
     }
 
@@ -531,15 +529,21 @@ async function startCall(callType = 'video') {
     alert('Camera/Mic Error: ' + err.name + ' - ' + err.message);
     endCallCleanup();
   }
-}
-async function acceptIncomingCall() {
+};
+window.acceptIncomingCall = async function() {
   stopRingtone();
   try {
+    currentFacingMode = 'user';
+    isSpeakerOn = true;
     document.getElementById('incomingCallOverlay').style.display = 'none';
     document.getElementById('activeCallOverlay').style.display = 'flex';
     document.getElementById('activeCallStatus').textContent = 'Connecting...';
 
-    localStream = await getMediaStream(incomingCallType);
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: incomingCallType === 'video' ? { facingMode: 'user' } : false
+    });
+
     const localVideo = document.getElementById('localVideo');
     const remoteVideo = document.getElementById('remoteVideo');
     if (remoteVideo) {
@@ -548,8 +552,8 @@ async function acceptIncomingCall() {
     if (localVideo && incomingCallType === 'video') {
       localVideo.srcObject = localStream;
       localVideo.muted = true;
-      localVideo.setAttribute('playsinline', '');
-      localVideo.style.cssText = 'display:block; position:fixed; bottom:100px; right:20px; width:130px; height:180px; object-fit:cover; border-radius:12px; border:2px solid #fff; z-index:10002; background:#000;';
+      localVideo.playsInline = true;
+      localVideo.style.cssText = 'display:block; position:fixed; bottom:110px; right:20px; width:130px; height:180px; object-fit:cover; border-radius:12px; border:2px solid #fff; z-index:10002; background:#000;';
       try { await localVideo.play(); } catch (e) {}
     }
 
@@ -571,27 +575,82 @@ async function acceptIncomingCall() {
     alert('Answer Call Error: ' + err.name + ' - ' + err.message);
     endCallCleanup();
   }
-}
+};
 
-function declineIncomingCall() {
+window.declineIncomingCall = function() {
   stopRingtone();
   if (currentCallPartnerId) {
     socket.emit('reject-call', { to: currentCallPartnerId });
   }
   endCallCleanup();
-}
+};
 
-function toggleMuteMic() {
+window.toggleMuteMic = function() {
   if (!localStream) return;
   const audioTrack = localStream.getAudioTracks()[0];
   if (audioTrack) {
     audioTrack.enabled = !audioTrack.enabled;
     const btn = document.getElementById('muteMicBtn');
-    if (btn) btn.style.opacity = audioTrack.enabled ? '1' : '0.4';
+    if (btn) {
+      btn.textContent = audioTrack.enabled ? '🎤' : '🔇';
+      btn.style.opacity = audioTrack.enabled ? '1' : '0.5';
+    }
   }
-}
+};
 
-function toggleCamera() {
+window.toggleSpeaker = function() {
+  const remoteVideo = document.getElementById('remoteVideo');
+  const btn = document.getElementById('speakerBtn');
+  if (!remoteVideo) return;
+
+  isSpeakerOn = !isSpeakerOn;
+  remoteVideo.volume = isSpeakerOn ? 1.0 : 0.35;
+  if (btn) {
+    btn.textContent = isSpeakerOn ? '🔊' : '🔈';
+    btn.style.opacity = isSpeakerOn ? '1' : '0.6';
+  }
+};
+
+window.flipCamera = async function() {
+  if (!localStream || !peerConnection) return;
+  const oldVideoTrack = localStream.getVideoTracks()[0];
+  if (!oldVideoTrack) return;
+
+  try {
+    currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+    oldVideoTrack.stop();
+
+    const newStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { exact: currentFacingMode } },
+      audio: false
+    }).catch(() =>
+      navigator.mediaDevices.getUserMedia({
+        video: { facingMode: currentFacingMode },
+        audio: false
+      })
+    );
+
+    const newVideoTrack = newStream.getVideoTracks()[0];
+    if (!newVideoTrack) return;
+
+    localStream.removeTrack(oldVideoTrack);
+    localStream.addTrack(newVideoTrack);
+
+    const sender = peerConnection.getSenders().find((s) => s.track && s.track.kind === 'video');
+    if (sender) {
+      await sender.replaceTrack(newVideoTrack);
+    }
+
+    const localVideo = document.getElementById('localVideo');
+    if (localVideo) {
+      localVideo.srcObject = localStream;
+      await localVideo.play();
+    }
+  } catch (err) {
+    alert('Hindi ma-switch ang camera: ' + err.message);
+  }
+};
+window.toggleCamera = function() {
   if (!localStream) return;
   const videoTrack = localStream.getVideoTracks()[0];
   if (videoTrack) {
@@ -599,15 +658,15 @@ function toggleCamera() {
     const btn = document.getElementById('toggleCamBtn');
     if (btn) btn.style.opacity = videoTrack.enabled ? '1' : '0.4';
   }
-}
+};
 
-function hangupCall() {
+window.hangupCall = function() {
   stopRingtone();
   if (currentCallPartnerId) {
     socket.emit('end-call', { to: currentCallPartnerId });
   }
   endCallCleanup();
-}
+};
 
 function endCallCleanup() {
   stopRingtone();
