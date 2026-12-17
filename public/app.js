@@ -719,7 +719,7 @@ socket.on('user-stop-typing', ({ room, senderId }) => {
   }
 });
 
-// ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
+// ================= WEBRTC 2-WAY VOICE & VIDEO CALL + TIMER (00:00) =================
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
@@ -742,6 +742,30 @@ let iceCandidateQueue = [];
 let ringtoneInterval = null;
 let isSpeakerOn = true;
 let currentFacingMode = 'user';
+let callTimerInterval = null;
+let callSeconds = 0;
+
+function startCallTimer() {
+  if (callTimerInterval) return;
+  callSeconds = 0;
+  const statusEl = document.getElementById('activeCallStatus');
+  if (statusEl) statusEl.textContent = '00:00';
+
+  callTimerInterval = setInterval(() => {
+    callSeconds++;
+    const mins = String(Math.floor(callSeconds / 60)).padStart(2, '0');
+    const secs = String(callSeconds % 60).padStart(2, '0');
+    if (statusEl) statusEl.textContent = `${mins}:${secs}`;
+  }, 1000);
+}
+
+function stopCallTimer() {
+  if (callTimerInterval) {
+    clearInterval(callTimerInterval);
+    callTimerInterval = null;
+  }
+  callSeconds = 0;
+}
 
 function startRingtone() {
   stopRingtone();
@@ -786,7 +810,7 @@ function createPeerConnection(partnerId) {
       remoteVideo.style.cssText = 'display:block; position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:10000; background:#000;';
       try { await remoteVideo.play(); } catch (e) {}
     }
-    document.getElementById('activeCallStatus').textContent = 'Connected';
+    startCallTimer();
     stopRingtone();
   };
 
@@ -986,6 +1010,7 @@ window.hangupCall = function() {
 };
 
 function endCallCleanup() {
+  stopCallTimer();
   stopRingtone();
   if (localStream) {
     localStream.getTracks().forEach((track) => track.stop());
@@ -1025,7 +1050,7 @@ socket.on('call-answered', async ({ answer }) => {
   stopRingtone();
   if (!peerConnection) return;
   await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
-  document.getElementById('activeCallStatus').textContent = 'Connected';
+  startCallTimer();
   while (iceCandidateQueue.length > 0) {
     const candidate = iceCandidateQueue.shift();
     await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
