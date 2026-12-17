@@ -122,22 +122,13 @@ function renderUsersList() {
 
   const onlineCount = Math.max(1, onlineUserIds.length);
   const globeIcon = document.getElementById('globeStatusIcon');
-  const globeBar = document.querySelector('.globe-pill-bar');
 
   if (globeIcon) {
     globeIcon.title = `${onlineCount} Online`;
     if (onlineCount >= 2) {
-      globeIcon.style.cssText = 'filter: drop-shadow(0 0 8px #ffd700) drop-shadow(0 0 14px #ff9800); transform: scale(1.15); transition: all 0.3s ease;';
-      if (globeBar) {
-        globeBar.style.boxShadow = '0 0 14px rgba(255, 215, 0, 0.75)';
-        globeBar.style.borderColor = '#ffd700';
-      }
+      globeIcon.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:50%; background:radial-gradient(circle, rgba(255,215,0,0.45) 0%, rgba(255,165,0,0.15) 70%); box-shadow:0 0 12px #ffd700, 0 0 22px #ff9800; filter:drop-shadow(0 0 6px #ffd700); transform:scale(1.12); transition:all 0.3s ease;';
     } else {
-      globeIcon.style.cssText = 'filter: grayscale(80%) opacity(0.6); transform: scale(1); transition: all 0.3s ease;';
-      if (globeBar) {
-        globeBar.style.boxShadow = 'none';
-        globeBar.style.borderColor = '';
-      }
+      globeIcon.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:50%; filter:grayscale(85%) opacity(0.55); transform:scale(1); transition:all 0.3s ease;';
     }
   }
 
@@ -177,24 +168,23 @@ function renderUsersList() {
     }
     .emoji-picker-bar {
       display: none;
-      position: absolute;
-      top: -46px;
-      background: var(--bg-panel, #ffffff);
-      border: 1px solid rgba(0,0,0,0.12);
-      border-radius: 26px;
-      padding: 5px 10px;
-      gap: 6px;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.22);
-      z-index: 120;
+      position: fixed;
+      background: #ffffff;
+      border: 1px solid rgba(0,0,0,0.15);
+      border-radius: 30px;
+      padding: 6px 12px;
+      gap: 8px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+      z-index: 9500;
     }
     body.dark-mode .emoji-picker-bar {
       background: #242526;
-      border-color: #3e4042;
+      border-color: #4e4f50;
     }
     .emoji-picker-bar button {
       background: none;
       border: none;
-      font-size: 20px;
+      font-size: 22px;
       cursor: pointer;
       padding: 2px 4px;
       transition: transform 0.12s;
@@ -206,13 +196,13 @@ function renderUsersList() {
       display: inline-flex;
       align-items: center;
       gap: 2px;
-      background: var(--bg-panel, #ffffff);
-      border: 1px solid rgba(0,0,0,0.1);
+      background: #ffffff;
+      border: 1px solid rgba(0,0,0,0.12);
       border-radius: 12px;
-      padding: 1px 6px;
+      padding: 1px 7px;
       font-size: 12px;
       margin-top: -6px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.18);
       z-index: 5;
     }
     body.dark-mode .msg-reactions-pill {
@@ -225,26 +215,54 @@ function renderUsersList() {
 })();
 
 let longPressTimer = null;
+let justLongPressed = false;
 
-function startBubblePress(msgId) {
+function startBubblePress(e, msgId, bubbleEl) {
+  justLongPressed = false;
   clearTimeout(longPressTimer);
   longPressTimer = setTimeout(() => {
-    showEmojiPicker(msgId);
-  }, 450);
+    justLongPressed = true;
+    showEmojiPicker(msgId, bubbleEl);
+  }, 420);
 }
 
 function cancelBubblePress() {
   clearTimeout(longPressTimer);
 }
 
-function showEmojiPicker(msgId) {
+function showEmojiPicker(msgId, bubbleEl) {
   document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
+
   const picker = document.getElementById(`picker-${msgId}`);
-  if (picker) picker.style.display = 'flex';
+  if (!picker || !bubbleEl) return;
+
+  const rect = bubbleEl.getBoundingClientRect();
+  picker.style.display = 'flex';
+
+  if (rect.top < 125) {
+    picker.style.top = `${rect.bottom + 8}px`;
+  } else {
+    picker.style.top = `${rect.top - 52}px`;
+  }
+
+  const leftPos = Math.min(Math.max(12, rect.left), window.innerWidth - 275);
+  picker.style.left = `${leftPos}px`;
 }
 
-function sendReaction(msgId, emoji) {
+document.addEventListener('click', (e) => {
+  if (justLongPressed) {
+    justLongPressed = false;
+    return;
+  }
+  if (!e.target.closest('.msg-bubble') && !e.target.closest('.emoji-picker-bar') && !e.target.closest('.msg-action-group')) {
+    document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
+    document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
+  }
+});
+
+function sendReaction(e, msgId, emoji) {
+  e.stopPropagation();
   document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
   if (!msgId || !currentUser) return;
   socket.emit('react-message', {
@@ -320,6 +338,7 @@ function renderMessages(messages) {
 }
 
 function toggleMsgActions(msgId) {
+  if (justLongPressed) return;
   document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
   document.querySelectorAll('.msg-action-group').forEach((el) => {
     if (el.id !== `actions-${msgId}`) el.style.display = 'none';
@@ -342,15 +361,32 @@ function toggleThreeDotsMenu(e, msgId) {
   }
 }
 
-function copyMessageText(text) {
-  navigator.clipboard?.writeText(text);
+function editMessagePrompt(msgId) {
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
+  const bubble = document.getElementById(`bubble-text-${msgId}`);
+  const currentText = bubble ? bubble.textContent : '';
+  const updated = prompt('Edit message:', currentText);
+  if (updated !== null && updated.trim() !== '' && updated.trim() !== currentText) {
+    socket.emit('edit-message', {
+      messageId: msgId,
+      newText: updated.trim(),
+      room: getRoomId(activeChat.id)
+    });
+  }
 }
 
-function unsendMessage(msgId) {
+function deleteMessageConfirm(msgId) {
+  document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   if (!msgId) return;
   socket.emit('delete-message', { messageId: msgId, room: getRoomId(activeChat.id) });
 }
+
+socket.on('message-edited', ({ messageId, newText }) => {
+  const bubble = document.getElementById(`bubble-text-${messageId}`);
+  if (bubble) {
+    bubble.textContent = newText;
+  }
+});
 
 function appendMessageToUI(msg) {
   const area = document.getElementById('messagesArea');
@@ -380,14 +416,20 @@ function appendMessageToUI(msg) {
   const safeText = (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const escapedForAttr = (msg.text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
-  const unsendBtnHtml = isMe
-    ? `<button type="button" onclick="unsendMessage('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:8px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">🗑️ Unsend</button>`
+  const threeDotsBlock = isMe
+    ? `
+      <button type="button" class="dots-btn" onclick="toggleThreeDotsMenu(event, '${msgId}')" title="More">⋮</button>
+      <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; top:34px; right:0; background:var(--bg-panel, #242526); border:1px solid rgba(255,255,255,0.18); border-radius:10px; box-shadow:0 6px 16px rgba(0,0,0,0.4); z-index:200; min-width:115px; overflow:hidden;">
+        <button type="button" onclick="editMessagePrompt('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">✏️ Edit</button>
+        <button type="button" onclick="deleteMessageConfirm('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">🗑️ Delete</button>
+      </div>
+    `
     : '';
 
   const emojis = ['❤️', '😆', '😮', '😢', '😠', '👍'];
   const pickerHtml = `
-    <div id="picker-${msgId}" class="emoji-picker-bar" style="${isMe ? 'right:0;' : 'left:0;'}">
-      ${emojis.map((em) => `<button type="button" onclick="sendReaction('${msgId}', '${em}')">${em}</button>`).join('')}
+    <div id="picker-${msgId}" class="emoji-picker-bar" onclick="event.stopPropagation()">
+      ${emojis.map((em) => `<button type="button" onclick="sendReaction(event, '${msgId}', '${em}')">${em}</button>`).join('')}
     </div>
   `;
 
@@ -395,25 +437,18 @@ function appendMessageToUI(msg) {
     ${senderLabel}
     <div style="display:flex; align-items:center; gap:6px; flex-direction:${isMe ? 'row-reverse' : 'row'}; position:relative;">
       ${pickerHtml}
-      <div class="msg-bubble"
+      <div id="bubble-text-${msgId}" class="msg-bubble"
         onclick="toggleMsgActions('${msgId}')"
-        onmousedown="startBubblePress('${msgId}')"
+        onmousedown="startBubblePress(event, '${msgId}', this)"
         onmouseup="cancelBubblePress()"
         onmouseleave="cancelBubblePress()"
-        ontouchstart="startBubblePress('${msgId}')"
+        ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
-        oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}');"
-        style="cursor:pointer;">
-        ${safeText}
-      </div>
+        oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}', this);"
+        style="cursor:pointer;">${safeText}</div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
-        <button type="button" class="dots-btn" onclick="toggleThreeDotsMenu(event, '${msgId}')" title="More">⋮</button>
-        <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; top:34px; ${isMe ? 'right:0;' : 'left:0;'} background:var(--bg-panel, #242526); border:1px solid rgba(255,255,255,0.15); border-radius:10px; box-shadow:0 6px 16px rgba(0,0,0,0.35); z-index:110; min-width:125px; overflow:hidden;">
-          <button type="button" onclick="copyMessageText('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:8px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">📋 Copy</button>
-          <button type="button" onclick="openForwardModal('${escapedForAttr}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:8px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">↪ Forward</button>
-          ${unsendBtnHtml}
-        </div>
+        ${threeDotsBlock}
       </div>
     </div>
     ${renderReactionsHtml(msgId, msg.reactions)}

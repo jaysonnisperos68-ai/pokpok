@@ -47,6 +47,7 @@ const Message = mongoose.model('Message', messageSchema);
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
+
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -99,7 +100,6 @@ app.post('/api/login', async (req, res) => {
     res.status(500).json({ error: 'Login error: ' + err.message });
   }
 });
-
 app.get('/api/users', async (req, res) => {
   try {
     const users = await User.find({}, '_id name username email avatar color').lean();
@@ -138,6 +138,7 @@ app.get('/api/messages/:room', async (req, res) => {
     res.status(500).json([]);
   }
 });
+
 const onlineUsers = new Map();
 
 function broadcastOnlineUsers() {
@@ -192,6 +193,16 @@ io.on('connection', (socket) => {
       io.emit('messages-seen', { room, userId: uid });
     } catch (err) {
       console.error('Seen error:', err.message);
+    }
+  });
+
+  socket.on('edit-message', async ({ messageId, newText, room }) => {
+    try {
+      if (!messageId || !newText) return;
+      await Message.findByIdAndUpdate(messageId, { text: newText.trim() });
+      io.emit('message-edited', { messageId: String(messageId), newText: newText.trim(), room });
+    } catch (err) {
+      console.error('Edit error:', err.message);
     }
   });
 
