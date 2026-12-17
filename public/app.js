@@ -130,6 +130,7 @@ function renderUsersList() {
     document.getElementById('headerName').textContent = `● ${onlineCount} Online`;
   }
 }
+
 function getRoomId(targetId) {
   if (targetId === 'global') return 'global';
   return [String(currentUser._id), String(targetId)].sort().join('_');
@@ -174,7 +175,6 @@ async function openChat(id, name, avatar, color, statusText) {
   renderMessages(messages);
   socket.emit('mark-seen', { room, userId: currentUser._id });
 }
-
 function renderMessages(messages) {
   const area = document.getElementById('messagesArea');
   area.innerHTML = '';
@@ -224,6 +224,7 @@ function appendMessageToUI(msg) {
   area.appendChild(row);
   area.scrollTop = area.scrollHeight;
 }
+
 document.getElementById('chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = document.getElementById('messageInput');
@@ -376,7 +377,7 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
   renderUsersList();
 });
 
-// ================= WEBRTC PART 1: SAFE CONFIG & RINGTONE =================
+// ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
 const rtcConfig = {
   iceServers: [
     { urls: atob('c3R1bjpzdHVuLmwuZ29vZ2xlLmNvbToxOTMwMg==') },
@@ -438,15 +439,13 @@ function stopRingtone() {
     ringtoneInterval = null;
   }
 }
-// ================= WEBRTC PART 2: CAMERA/MIC & START CALL =================
 async function getMediaStream(callType) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error('Browser does not support camera/mic or not HTTPS.');
+    throw new Error('Hindi suportado ng browser o hindi HTTPS ang site.');
   }
-  const constraints = {
-    audio: true,
-    video: callType === 'video' ? { facingMode: 'user' } : false
-  };
+  const constraints = callType === 'video'
+    ? { audio: true, video: true }
+    : { audio: true, video: false };
   return await navigator.mediaDevices.getUserMedia(constraints);
 }
 
@@ -464,7 +463,7 @@ function createPeerConnection(partnerId) {
       remoteStream.addTrack(track);
     });
     if (remoteVideo) {
-      remoteVideo.style.display = 'block';
+      remoteVideo.style.cssText = 'display:block; position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:10000; background:#000;';
       try { await remoteVideo.play(); } catch (e) {}
     }
     document.getElementById('activeCallStatus').textContent = 'Connected';
@@ -489,34 +488,36 @@ async function startCall(callType = 'video') {
     return;
   }
 
-  try {
-    currentCallPartnerId = String(activeChat.id);
-    iceCandidateQueue = [];
+  currentCallPartnerId = String(activeChat.id);
+  iceCandidateQueue = [];
+  renderAvatarElement(document.getElementById('activeCallAvatar'), activeChat.name, activeChat.avatar, activeChat.color);
+  document.getElementById('activeCallName').textContent = activeChat.name;
+  document.getElementById('activeCallStatus').textContent = 'Opening camera...';
+  document.getElementById('activeCallOverlay').style.display = 'flex';
 
-    // Buksan agad ang camera & mic para umilaw ang hardware light
+  try {
     localStream = await getMediaStream(callType);
 
     const localVideo = document.getElementById('localVideo');
     const remoteVideo = document.getElementById('remoteVideo');
     if (remoteVideo) remoteVideo.style.display = 'none';
-    if (localVideo) {
+
+    if (localVideo && callType === 'video') {
       localVideo.srcObject = localStream;
       localVideo.muted = true;
-      localVideo.style.display = callType === 'video' ? 'block' : 'none';
-      try { await localVideo.play(); } catch (e) {}
+      localVideo.setAttribute('playsinline', '');
+      localVideo.style.cssText = 'display:block; position:fixed; bottom:100px; right:20px; width:130px; height:180px; object-fit:cover; border-radius:12px; border:2px solid #fff; z-index:10002; background:#000;';
+      await localVideo.play();
     }
+
+    document.getElementById('activeCallStatus').textContent = 'Ringing...';
+    startRingtone();
 
     peerConnection = createPeerConnection(currentCallPartnerId);
     localStream.getTracks().forEach((track) => peerConnection.addTrack(track, localStream));
 
     const offer = await peerConnection.createOffer();
     await peerConnection.setLocalDescription(offer);
-
-    renderAvatarElement(document.getElementById('activeCallAvatar'), activeChat.name, activeChat.avatar, activeChat.color);
-    document.getElementById('activeCallName').textContent = activeChat.name;
-    document.getElementById('activeCallStatus').textContent = 'Ringing...';
-    document.getElementById('activeCallOverlay').style.display = 'flex';
-    startRingtone();
 
     socket.emit('call-user', {
       to: currentCallPartnerId,
@@ -527,11 +528,10 @@ async function startCall(callType = 'video') {
     });
   } catch (err) {
     stopRingtone();
-    alert('Camera/Mic Error: ' + err.message);
+    alert('Camera/Mic Error: ' + err.name + ' - ' + err.message);
     endCallCleanup();
   }
 }
-// ================= WEBRTC PART 3: ANSWER, POPUP & CLEANUP =================
 async function acceptIncomingCall() {
   stopRingtone();
   try {
@@ -542,11 +542,14 @@ async function acceptIncomingCall() {
     localStream = await getMediaStream(incomingCallType);
     const localVideo = document.getElementById('localVideo');
     const remoteVideo = document.getElementById('remoteVideo');
-    if (remoteVideo) remoteVideo.style.display = 'block';
-    if (localVideo) {
+    if (remoteVideo) {
+      remoteVideo.style.cssText = 'display:block; position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:10000; background:#000;';
+    }
+    if (localVideo && incomingCallType === 'video') {
       localVideo.srcObject = localStream;
       localVideo.muted = true;
-      localVideo.style.display = incomingCallType === 'video' ? 'block' : 'none';
+      localVideo.setAttribute('playsinline', '');
+      localVideo.style.cssText = 'display:block; position:fixed; bottom:100px; right:20px; width:130px; height:180px; object-fit:cover; border-radius:12px; border:2px solid #fff; z-index:10002; background:#000;';
       try { await localVideo.play(); } catch (e) {}
     }
 
@@ -565,7 +568,7 @@ async function acceptIncomingCall() {
 
     socket.emit('answer-call', { to: currentCallPartnerId, answer });
   } catch (err) {
-    alert('Answer Call Error: ' + err.message);
+    alert('Answer Call Error: ' + err.name + ' - ' + err.message);
     endCallCleanup();
   }
 }
