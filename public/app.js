@@ -6,6 +6,8 @@ let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
 let authMode = 'login';
 let forwardMessageText = '';
+var typingTimeout = null;
+var isCurrentlyTyping = false;
 
 window.addEventListener('DOMContentLoaded', () => {
   if (localStorage.getItem('darkMode') === 'true') document.body.classList.add('dark-mode');
@@ -64,7 +66,6 @@ function toggleDarkMode() {
   document.body.classList.toggle('dark-mode');
   localStorage.setItem('darkMode', document.body.classList.contains('dark-mode'));
 }
-
 async function initAppAfterAuth() {
   document.getElementById('loginOverlay').style.display = 'none';
   document.getElementById('myNameTag').textContent = currentUser.name;
@@ -107,14 +108,18 @@ function renderUsersList() {
     item.id = `item-${u._id}`;
     item.onclick = () => openChat(String(u._id), u.name, u.avatar || '', u.color || '#0084ff', isOnline ? 'Active now' : 'Offline');
 
+    const statusLine = isOnline
+      ? `<p style="color:#76ff03; font-weight:600; text-shadow:0 0 8px rgba(118,255,3,0.85); display:flex; align-items:center; gap:5px;"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#76ff03; box-shadow:0 0 8px #76ff03;"></span>Online</p>`
+      : `<p style="color:var(--text-sub);">Offline</p>`;
+
     item.innerHTML = `
       <div class="avatar" style="background:${u.avatar ? 'transparent' : (u.color || '#0084ff')}; position:relative;">
         ${u.avatar ? `<img src="${u.avatar}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` : u.name.charAt(0).toUpperCase()}
-        ${isOnline ? '<span style="position:absolute;bottom:0;right:0;width:10px;height:10px;background:#31a24c;border-radius:50%;border:2px solid #fff;"></span>' : ''}
+        ${isOnline ? '<span style="position:absolute;bottom:0;right:0;width:10px;height:10px;background:#76ff03;box-shadow:0 0 6px #76ff03;border-radius:50%;border:2px solid #fff;"></span>' : ''}
       </div>
       <div class="chat-meta">
         <h4>${u.name}</h4>
-        <p>${isOnline ? '● Online' : 'Offline'}</p>
+        ${statusLine}
       </div>
     `;
     container.appendChild(item);
@@ -383,11 +388,8 @@ function deleteMessageConfirm(msgId) {
 
 socket.on('message-edited', ({ messageId, newText }) => {
   const bubble = document.getElementById(`bubble-text-${messageId}`);
-  if (bubble) {
-    bubble.textContent = newText;
-  }
+  if (bubble) bubble.textContent = newText;
 });
-
 function appendMessageToUI(msg) {
   const area = document.getElementById('messagesArea');
   const isMe = String(msg.senderId) === String(currentUser._id);
@@ -579,7 +581,6 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
-
 socket.on('connect', () => {
   if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
 });
@@ -620,9 +621,6 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
   if (u) u.avatar = avatar;
   renderUsersList();
 });
-// ================= TYPING INDICATOR BUBBLE =================
-let typingTimeout = null;
-let isCurrentlyTyping = false;
 
 (function injectTypingCSS() {
   if (document.getElementById('typingBubbleStyles')) return;
@@ -672,8 +670,6 @@ socket.on('user-stop-typing', ({ room, senderId }) => {
     document.getElementById(`typing-${senderId}`)?.remove();
   }
 });
-
-// ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
@@ -752,7 +748,6 @@ function createPeerConnection(partnerId) {
 
   return pc;
 }
-
 window.startCall = async function(callType = 'video') {
   if (!activeChat || activeChat.id === 'global') {
     alert('Pumili muna ng kausap sa Private Chat.');
@@ -809,6 +804,7 @@ window.startCall = async function(callType = 'video') {
     endCallCleanup();
   }
 };
+
 window.acceptIncomingCall = async function() {
   stopRingtone();
   try {
@@ -855,7 +851,6 @@ window.acceptIncomingCall = async function() {
     endCallCleanup();
   }
 };
-
 window.declineIncomingCall = function() {
   stopRingtone();
   if (currentCallPartnerId) socket.emit('reject-call', { to: currentCallPartnerId });

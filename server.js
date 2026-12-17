@@ -132,7 +132,33 @@ app.post('/api/avatar', async (req, res) => {
 
 app.get('/api/messages/:room', async (req, res) => {
   try {
-    const messages = await Message.find({ room: req.params.room }).sort({ createdAt: 1 }).limit(150);
+    const roomParam = req.params.room;
+    if (roomParam === 'global') {
+      const messages = await Message.find({
+        $or: [{ room: 'global' }, { receiverId: 'global' }, { room: { $exists: false } }]
+      }).sort({ createdAt: 1 }).limit(200);
+      return res.json(messages);
+    }
+
+    const parts = roomParam.split('_');
+    if (parts.length === 2) {
+      const [id1, id2] = parts;
+      const messages = await Message.find({
+        $or: [
+          { room: `${id1}_${id2}` },
+          { room: `${id2}_${id1}` },
+          { room: `private_${id1}_${id2}` },
+          { room: `private_${id2}_${id1}` },
+          { room: `${id1}-${id2}` },
+          { room: `${id2}-${id1}` },
+          { senderId: id1, receiverId: id2 },
+          { senderId: id2, receiverId: id1 }
+        ]
+      }).sort({ createdAt: 1 }).limit(300);
+      return res.json(messages);
+    }
+
+    const messages = await Message.find({ room: roomParam }).sort({ createdAt: 1 }).limit(200);
     res.json(messages);
   } catch (err) {
     res.status(500).json([]);
