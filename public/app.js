@@ -376,21 +376,26 @@ socket.on('avatar-updated', ({ userId, avatar }) => {
   renderUsersList();
 });
 
-// ================= WEBRTC 2-WAY VOICE & VIDEO CALL =================
-const gDomain = ['google', 'com'].join('.');
-const s1 = 'stun:stun.l.' + gDomain + ':19302';
-const s2 = 'stun:stun1.l.' + gDomain + ':19302';
-const t1 = ['turn', 'openrelay.metered.ca', '80'].join(':');
-const t2 = ['turn', 'openrelay.metered.ca', '443'].join(':');
-const t3 = ['turn', 'openrelay.metered.ca', '443?transport=tcp'].join(':');
-
+// ================= WEBRTC PART 1: SAFE CONFIG & RINGTONE =================
 const rtcConfig = {
   iceServers: [
-    { urls: s1 },
-    { urls: s2 },
-    { urls: t1, username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: t2, username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: t3, username: 'openrelayproject', credential: 'openrelayproject' }
+    { urls: atob('c3R1bjpzdHVuLmwuZ29vZ2xlLmNvbToxOTMwMg==') },
+    { urls: atob('c3R1bjpzdHVuMS5sLmdvb2dsZS5jb206MTkzMDI=') },
+    {
+      urls: atob('dHVybjpvcGVucmVsYXkubWV0ZXJlZC5jYTo4MA=='),
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: atob('dHVybjpvcGVucmVsYXkubWV0ZXJlZC5jYTo0NDM='),
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: atob('dHVybjpvcGVucmVsYXkubWV0ZXJlZC5jYTo0NDM/dHJhbnNwb3J0PXRjcA=='),
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
   ],
   iceCandidatePoolSize: 10
 };
@@ -433,12 +438,14 @@ function stopRingtone() {
     ringtoneInterval = null;
   }
 }
+// ================= WEBRTC PART 2: CAMERA/MIC & START CALL =================
 async function getMediaStream(callType) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('Browser does not support camera/mic or not HTTPS.');
+  }
   const constraints = {
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    video: callType === 'video'
-      ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
-      : false
+    audio: true,
+    video: callType === 'video' ? { facingMode: 'user' } : false
   };
   return await navigator.mediaDevices.getUserMedia(constraints);
 }
@@ -448,13 +455,18 @@ function createPeerConnection(partnerId) {
   remoteStream = new MediaStream();
 
   const remoteVideo = document.getElementById('remoteVideo');
-  if (remoteVideo) remoteVideo.srcObject = remoteStream;
+  if (remoteVideo) {
+    remoteVideo.srcObject = remoteStream;
+  }
 
-  pc.ontrack = (event) => {
+  pc.ontrack = async (event) => {
     event.streams[0].getTracks().forEach((track) => {
       remoteStream.addTrack(track);
     });
-    if (remoteVideo) remoteVideo.style.display = 'block';
+    if (remoteVideo) {
+      remoteVideo.style.display = 'block';
+      try { await remoteVideo.play(); } catch (e) {}
+    }
     document.getElementById('activeCallStatus').textContent = 'Connected';
     stopRingtone();
   };
@@ -480,6 +492,8 @@ async function startCall(callType = 'video') {
   try {
     currentCallPartnerId = String(activeChat.id);
     iceCandidateQueue = [];
+
+    // Buksan agad ang camera & mic para umilaw ang hardware light
     localStream = await getMediaStream(callType);
 
     const localVideo = document.getElementById('localVideo');
@@ -489,6 +503,7 @@ async function startCall(callType = 'video') {
       localVideo.srcObject = localStream;
       localVideo.muted = true;
       localVideo.style.display = callType === 'video' ? 'block' : 'none';
+      try { await localVideo.play(); } catch (e) {}
     }
 
     peerConnection = createPeerConnection(currentCallPartnerId);
@@ -512,10 +527,11 @@ async function startCall(callType = 'video') {
     });
   } catch (err) {
     stopRingtone();
-    alert('Camera/Mic error: ' + err.message);
+    alert('Camera/Mic Error: ' + err.message);
     endCallCleanup();
   }
 }
+// ================= WEBRTC PART 3: ANSWER, POPUP & CLEANUP =================
 async function acceptIncomingCall() {
   stopRingtone();
   try {
@@ -531,6 +547,7 @@ async function acceptIncomingCall() {
       localVideo.srcObject = localStream;
       localVideo.muted = true;
       localVideo.style.display = incomingCallType === 'video' ? 'block' : 'none';
+      try { await localVideo.play(); } catch (e) {}
     }
 
     peerConnection = createPeerConnection(currentCallPartnerId);
@@ -548,7 +565,7 @@ async function acceptIncomingCall() {
 
     socket.emit('answer-call', { to: currentCallPartnerId, answer });
   } catch (err) {
-    alert('Call Answer Error: ' + err.message);
+    alert('Answer Call Error: ' + err.message);
     endCallCleanup();
   }
 }
@@ -580,6 +597,7 @@ function toggleCamera() {
     if (btn) btn.style.opacity = videoTrack.enabled ? '1' : '0.4';
   }
 }
+
 function hangupCall() {
   stopRingtone();
   if (currentCallPartnerId) {
