@@ -47,7 +47,6 @@
       <button type="button" class="photo-change-btn" id="photoChangeBtn" style="display:none;" onclick="triggerAvatarUpload()">📷 Change Profile Picture</button>
     </div>
   </div>
-
   <div class="login-overlay" id="incomingCallOverlay" style="display:none; z-index:9999;">
     <div class="login-card" style="align-items:center; text-align:center;">
       <div class="avatar" id="incomingCallerAvatar" style="width:72px; height:72px; font-size:26px;">?</div>
@@ -63,13 +62,15 @@
   <div class="call-screen-overlay" id="activeCallOverlay" style="display:none; z-index:9998;">
     <video id="remoteVideo" autoplay playsinline></video>
     <video id="localVideo" autoplay playsinline muted></video>
-    <div class="call-top-info">
+    <div class="call-top-info" style="position:fixed; top:28px; left:50%; transform:translateX(-50%); text-align:center; z-index:10005; text-shadow:0 2px 6px rgba(0,0,0,0.8);">
       <div class="avatar" id="activeCallAvatar" style="width:64px; height:64px; font-size:22px; margin:0 auto 8px;">?</div>
-      <h3 id="activeCallName">Calling...</h3>
-      <p id="activeCallStatus">Connecting...</p>
+      <h3 id="activeCallName" style="color:#fff;">Calling...</h3>
+      <p id="activeCallStatus" style="color:#e4e6eb;">Connecting...</p>
     </div>
-    <div class="call-controls-bar">
+    <div class="call-controls-bar" style="position:fixed; bottom:28px; left:50%; transform:translateX(-50%); display:flex; gap:14px; z-index:10005; background:rgba(0,0,0,0.65); padding:12px 20px; border-radius:40px; backdrop-filter:blur(8px);">
       <button type="button" class="call-ctrl-btn" id="muteMicBtn" onclick="toggleMuteMic()" title="Mute / Unmute Mic">🎤</button>
+      <button type="button" class="call-ctrl-btn" id="speakerBtn" onclick="toggleSpeaker()" title="Loud Speaker">🔊</button>
+      <button type="button" class="call-ctrl-btn" id="flipCamBtn" onclick="flipCamera()" title="Switch Front / Back Camera">🔄</button>
       <button type="button" class="call-ctrl-btn" id="toggleCamBtn" onclick="toggleCamera()" title="Camera On / Off">📹</button>
       <button type="button" class="call-ctrl-btn hangup" onclick="hangupCall()" title="End Call">📵</button>
     </div>
@@ -138,6 +139,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=36"></script>
+  <script src="app.js?v=38"></script>
 </body>
 </html>
