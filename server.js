@@ -16,6 +16,8 @@ const io = new Server(server, {
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+const ADMIN_EMAIL = 'jaysonnisperos68@gmail.com';
+
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 mongoose.connect(MONGO_URI)
   .then(async () => {
@@ -154,6 +156,29 @@ app.get('/api/users', async (req, res) => {
     res.json(formatted);
   } catch (err) {
     res.status(500).json([]);
+  }
+});
+
+app.delete('/api/admin/users/:targetId', async (req, res) => {
+  try {
+    const requesterEmail = (req.headers['x-admin-email'] || '').toLowerCase().trim();
+    if (requesterEmail !== ADMIN_EMAIL) {
+      return res.status(403).json({ error: 'Unauthorized: Creator access only.' });
+    }
+
+    const { targetId } = req.params;
+    const targetUser = await User.findById(targetId);
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+    if ((targetUser.email || '').toLowerCase().trim() === ADMIN_EMAIL) {
+      return res.status(400).json({ error: 'Hindi maaaring alisin ang creator account.' });
+    }
+
+    await User.findByIdAndDelete(targetId);
+    io.to(String(targetId)).emit('account-removed');
+    io.emit('user-list-changed');
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to remove user: ' + err.message });
   }
 });
 

@@ -1,4 +1,5 @@
 const socket = io();
+const ADMIN_EMAIL = 'jaysonnisperos68@gmail.com';
 
 let currentUser = JSON.parse(localStorage.getItem('messengerUser')) || null;
 let allUsers = [];
@@ -376,6 +377,18 @@ function toggleThreeDotsMenu(e, msgId) {
   }
 }
 
+function copyMessageText(msgId) {
+  document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
+  const bubble = document.getElementById(`bubble-text-${msgId}`);
+  const text = bubble ? bubble.textContent.trim() : '';
+  if (!text) return;
+  navigator.clipboard?.writeText(text).then(() => {
+    alert('Copied: ' + text);
+  }).catch(() => {
+    prompt('Copy text:', text);
+  });
+}
+
 function editMessagePrompt(msgId) {
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   const bubble = document.getElementById(`bubble-text-${msgId}`);
@@ -432,15 +445,20 @@ function appendMessageToUI(msg) {
     ? `<img src="${msg.image}" onclick="event.stopPropagation(); openChatPhotoModal('${msg.image}')" style="max-width:220px; max-height:260px; border-radius:14px; display:block; margin-bottom:${safeText ? '6px' : '0'}; cursor:zoom-in;">`
     : '';
 
-  const threeDotsBlock = isMe
+  const ownerItems = isMe
     ? `
-      <button type="button" class="dots-btn" onclick="toggleThreeDotsMenu(event, '${msgId}')" title="More">⋮</button>
-      <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; top:34px; right:0; background:var(--bg-panel, #242526); border:1px solid rgba(255,255,255,0.18); border-radius:10px; box-shadow:0 6px 16px rgba(0,0,0,0.4); z-index:200; min-width:115px; overflow:hidden;">
-        <button type="button" onclick="editMessagePrompt('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">✏️ Edit</button>
-        <button type="button" onclick="deleteMessageConfirm('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">🗑️ Delete</button>
-      </div>
+      <button type="button" onclick="editMessagePrompt('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">✏️ Edit</button>
+      <button type="button" onclick="deleteMessageConfirm('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">🗑️ Delete</button>
     `
     : '';
+
+  const threeDotsBlock = `
+    <button type="button" class="dots-btn" onclick="toggleThreeDotsMenu(event, '${msgId}')" title="More">⋮</button>
+    <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; top:34px; ${isMe ? 'right:0;' : 'left:0;'} background:var(--bg-panel, #242526); border:1px solid rgba(255,255,255,0.18); border-radius:10px; box-shadow:0 6px 16px rgba(0,0,0,0.4); z-index:200; min-width:115px; overflow:hidden;">
+      <button type="button" onclick="copyMessageText('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">📋 Copy</button>
+      ${ownerItems}
+    </div>
+  `;
 
   const emojis = ['❤️', '😆', '😮', '😢', '😠', '👍'];
   const pickerHtml = `
@@ -570,6 +588,87 @@ document.getElementById('chatImageInput')?.addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
+
+function openSettingsModal() {
+  const modal = document.getElementById('settingsOverlay');
+  if (!modal) return;
+  modal.style.display = 'flex';
+
+  const isCreator = currentUser && (currentUser.email || '').toLowerCase().trim() === ADMIN_EMAIL;
+  const adminSec = document.getElementById('adminModerationSection');
+  if (adminSec) {
+    adminSec.style.display = isCreator ? 'block' : 'none';
+    if (isCreator) renderAdminUsersList();
+  }
+}
+
+function closeSettingsModal() {
+  const modal = document.getElementById('settingsOverlay');
+  if (modal) modal.style.display = 'none';
+}
+
+function renderAdminUsersList() {
+  const listEl = document.getElementById('adminUsersList');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  allUsers.forEach((u) => {
+    if ((u.email || '').toLowerCase().trim() === ADMIN_EMAIL) return;
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:8px 10px; background:var(--bg-input); border-radius:10px;';
+    row.innerHTML = `
+      <div style="overflow:hidden; padding-right:8px;">
+        <div style="font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${u.name}</div>
+        <div style="font-size:11px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${u.email || ''}</div>
+      </div>
+      <button type="button" onclick="removeUserAsAdmin('${u._id}', '${u.name.replace(/'/g, "\\'")}')" style="background:#e41e3f; color:#fff; border:none; padding:5px 10px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; flex-shrink:0;">Remove</button>
+    `;
+    listEl.appendChild(row);
+  });
+}
+
+async function removeUserAsAdmin(targetId, targetName) {
+  if (!confirm(`Sigurado ka bang aalisin ang user na si "${targetName}" sa app?`)) return;
+  try {
+    const res = await fetch(`/api/admin/users/${targetId}`, {
+      method: 'DELETE',
+      headers: { 'x-admin-email': currentUser.email }
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Hindi maalis ang user.');
+      return;
+    }
+    await loadUsers();
+    renderAdminUsersList();
+    alert(`Naalis na si ${targetName}.`);
+  } catch (err) {
+    alert('Error sa pag-remove ng user.');
+  }
+}
+
+function exportCurrentChatTxt() {
+  const bubbles = document.querySelectorAll('#messagesArea .msg-row');
+  if (!bubbles.length) {
+    alert('Walang messages sa chat na ito.');
+    return;
+  }
+  const lines = [`Chat Export: ${activeChat.name}`, `Date: ${new Date().toLocaleString()}`, '----------------------------------------'];
+  bubbles.forEach((row) => {
+    const isMe = row.classList.contains('me');
+    const sender = isMe ? currentUser.name : (row.querySelector('small')?.textContent || activeChat.name);
+    const msgEl = row.querySelector('.msg-bubble');
+    const txt = msgEl ? msgEl.textContent.trim() : '';
+    const hasImg = msgEl && msgEl.querySelector('img') ? '[Photo] ' : '';
+    lines.push(`${sender}: ${hasImg}${txt}`);
+  });
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `chat-${activeChat.name.replace(/\s+/g, '_')}.txt`;
+  a.click();
+}
 function openForwardModal(text) {
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   forwardMessageText = text;
@@ -682,6 +781,16 @@ socket.on('connect', () => {
 socket.on('online-users', (ids) => {
   onlineUserIds = ids.map(String);
   renderUsersList();
+});
+
+socket.on('user-list-changed', async () => {
+  await loadUsers();
+});
+
+socket.on('account-removed', () => {
+  alert('Ang account na ito ay inalis ng administrator.');
+  localStorage.removeItem('messengerUser');
+  location.reload();
 });
 
 socket.on('new-message', (msg) => {
