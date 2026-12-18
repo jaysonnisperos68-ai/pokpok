@@ -28,7 +28,6 @@ mongoose.connect(MONGO_URI)
     } catch (e) {}
   })
   .catch((err) => console.error('MongoDB Error:', err.message));
-
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -56,6 +55,7 @@ const roomThemeSchema = new mongoose.Schema({
   bubbleColor: { type: String, default: '#0084ff' },
   bgStyle: { type: String, default: '' },
   bgImage: { type: String, default: '' },
+  customHtml: { type: String, default: '' },
   aiPrompt: { type: String, default: '' },
   effectType: { type: String, default: '' },
   effectEmoji: { type: String, default: '' }
@@ -204,29 +204,79 @@ app.post('/api/avatar', async (req, res) => {
     res.status(500).json({ error: 'Failed to update avatar' });
   }
 });
-
 app.get('/api/room-theme/:room', async (req, res) => {
   try {
     const theme = await RoomTheme.findOne({ room: req.params.room }).lean();
-    res.json(theme || { room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+    res.json(theme || { room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
   } catch (err) {
-    res.json({ room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+    res.json({ room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
   }
 });
 
 app.post('/api/room-theme', async (req, res) => {
   try {
-    const { room, bubbleColor, bgStyle, bgImage, aiPrompt, effectType, effectEmoji } = req.body;
+    const { room, bubbleColor, bgStyle, bgImage, customHtml, aiPrompt, effectType, effectEmoji } = req.body;
     if (!room) return res.status(400).json({ error: 'Missing room' });
     const updated = await RoomTheme.findOneAndUpdate(
       { room },
-      { bubbleColor: bubbleColor || '#0084ff', bgStyle: bgStyle || '', bgImage: bgImage || '', aiPrompt: aiPrompt || '', effectType: effectType || '', effectEmoji: effectEmoji || '' },
+      {
+        bubbleColor: bubbleColor || '#0084ff',
+        bgStyle: bgStyle || '',
+        bgImage: bgImage || '',
+        customHtml: customHtml || '',
+        aiPrompt: aiPrompt || '',
+        effectType: effectType || '',
+        effectEmoji: effectEmoji || ''
+      },
       { upsert: true, new: true }
     );
     io.emit('room-theme-updated', updated);
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ai-theme', async (req, res) => {
+  try {
+    const { prompt } = req.body;
+    if (!prompt) return res.status(400).json({ error: 'Missing prompt' });
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return res.json({ useLocalFallback: true });
+
+    const sysInstruction = `You are an expert CSS/HTML visual effects designer that understands ALL human languages and typos (Tagalog, English, Japanese, Korean, Spanish, French, etc.).
+Create a rich, custom animated background scene matching the user's exact prompt.
+Return ONLY a valid JSON object (no markdown, no backticks) with these exact keys:
+- "bubbleColor": hex color string matching the theme (e.g. "#e91e63")
+- "bgStyle": rich CSS background gradient or color string
+- "customHtml": self-contained HTML string containing a <style> tag with custom @keyframes animations and 18 to 30 lightweight <div>/<span> elements (using pure CSS shapes, glowing streaks, shooting stars with tails, particles, or emojis) that visually bring EVERY requested element in the user's prompt to life inside a position:relative container. Keep all elements pointer-events:none and position:absolute.
+- "effectType": "custom"
+- "effectEmoji": ""`;
+
+    const geminiUrl = 'https://googleapis.com' + apiKey;
+    const response = await fetch(geminiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `${sysInstruction}\n\nUser prompt: "${prompt}"` }] }]
+      })
+    });
+
+    const data = await response.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const cleaned = rawText.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(cleaned);
+    res.json({
+      bubbleColor: parsed.bubbleColor || '#0084ff',
+      bgStyle: parsed.bgStyle || '',
+      customHtml: parsed.customHtml || '',
+      effectType: 'custom',
+      effectEmoji: ''
+    });
+  } catch (err) {
+    console.error('AI Theme Error:', err.message);
+    res.json({ useLocalFallback: true });
   }
 });
 app.post('/api/messages', async (req, res) => {

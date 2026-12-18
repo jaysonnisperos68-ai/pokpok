@@ -5,7 +5,7 @@ let currentUser = JSON.parse(localStorage.getItem('messengerUser')) || null;
 let allUsers = [];
 let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
-let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' };
+let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' };
 let authMode = 'login';
 let forwardMessageText = '';
 var typingTimeout = null;
@@ -245,6 +245,12 @@ function renderUsersList() {
       0%, 100% { transform: scale(0.85); opacity: 0.45; }
       50% { transform: scale(1.4); opacity: 1; }
     }
+    @keyframes aiShootAnim {
+      0% { transform: translate(20vw, -15vh) rotate(-35deg) scale(0.9); opacity: 0; }
+      15% { opacity: 1; }
+      85% { opacity: 1; }
+      100% { transform: translate(-65vw, 110vh) rotate(-35deg) scale(1.25); opacity: 0; }
+    }
   `;
   document.head.appendChild(style);
 })();
@@ -352,7 +358,7 @@ async function openChat(id, name, avatar, color, statusText) {
     document.getElementById('headerStatus').style.display = 'none';
     document.getElementById('infoName').textContent = 'Global Messenger Room';
     document.getElementById('infoDesc').textContent = 'Lahat ng online ay kasali sa room na ito.';
-    applyRoomThemeToUI({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+    applyRoomThemeToUI({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
   } else {
     renderAvatarElement(document.getElementById('headerAvatar'), name, avatar, color);
     renderAvatarElement(document.getElementById('infoAvatar'), name, avatar, color);
@@ -735,11 +741,11 @@ function selectChatThemeColor(hexColor) {
 }
 
 function selectPresetBackground(cssBg) {
-  saveRoomThemeToServer({ bgStyle: cssBg, bgImage: '' });
+  saveRoomThemeToServer({ bgStyle: cssBg, bgImage: '', customHtml: '' });
 }
 
 function resetPrivateRoomTheme() {
-  saveRoomThemeToServer({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+  saveRoomThemeToServer({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
   closePrivateSettings();
 }
 
@@ -764,7 +770,7 @@ document.getElementById('chatBgFileInput')?.addEventListener('change', (e) => {
       canvas.height = h;
       canvas.getContext('2d').drawImage(img, 0, 0, w, h);
       const bgDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      saveRoomThemeToServer({ bgImage: bgDataUrl, bgStyle: '' });
+      saveRoomThemeToServer({ bgImage: bgDataUrl, bgStyle: '', customHtml: '' });
       closePrivateSettings();
     };
     img.src = ev.target.result;
@@ -774,43 +780,65 @@ document.getElementById('chatBgFileInput')?.addEventListener('change', (e) => {
 
 function parseUniversalAiPrompt(rawPrompt) {
   const p = (rawPrompt || '').toLowerCase();
+  const matchedEmojis = [];
+  let bubbleColor = '#6a1b9a';
+  let bgStyle = 'linear-gradient(135deg, #0b1021, #1b1440, #2c1e5c)';
 
-  if (/puso|heart|love|mahal|pag-ibig|amor|corazon|amour|coeur|사랑|하트|愛|ハート|pink|rosas|romantic/.test(p)) {
-    return { bubbleColor: '#e91e63', bgStyle: 'linear-gradient(135deg, rgba(255,105,180,0.35), rgba(233,30,99,0.3))', effectType: 'float', effectEmoji: '❤️ 💕 💖' };
-  }
-  if (/pera|money|gold|ginto|rich|mayaman|cash|dollar|peso|oro|금|金|coin/.test(p)) {
-    return { bubbleColor: '#d4af37', bgStyle: 'linear-gradient(135deg, #1c1917, #422006, #713f12)', effectType: 'fall', effectEmoji: '💸 💰 🪙' };
-  }
-  if (/sakura|cherry|blossom|bulaklak|flower|flores|fleur|벚꽃|꽃|桜|花/.test(p)) {
-    return { bubbleColor: '#ec407a', bgStyle: 'linear-gradient(135deg, rgba(255,183,197,0.45), rgba(248,187,208,0.35))', effectType: 'fall', effectEmoji: '🌸 🌺 🌷' };
-  }
-  if (/snow|nyebe|niyebe|winter|nieve|neige|눈|겨울|雪|冬|ice|yelo/.test(p)) {
-    return { bubbleColor: '#0288d1', bgStyle: 'linear-gradient(135deg, #141e30, #243b55)', effectType: 'fall', effectEmoji: '❄️ ☃️ 🧊' };
-  }
-  if (/ulan|rain|lluvia|pluie|비|雨|storm|bagyo|kape|coffee/.test(p)) {
-    return { bubbleColor: '#0097a7', bgStyle: 'linear-gradient(135deg, #1f2937, #374151)', effectType: 'fall', effectEmoji: '💧 ☔ ☕' };
-  }
-  if (/star|bituin|galaxy|night|gabi|estrellas|noche|etoile|nuit|별|밤|星|夜|space|universe/.test(p)) {
-    return { bubbleColor: '#7e57c2', bgStyle: 'linear-gradient(135deg, #090d16, #1b1440, #2c1e5c)', effectType: 'twinkle', effectEmoji: '✨ 🌟 🪐' };
-  }
-  if (/firework|paputok|celebrate|party|fiesta|불꽃|花火|birthday|kaarawan|balloon/.test(p)) {
-    return { bubbleColor: '#f57c00', bgStyle: 'linear-gradient(135deg, #1a120b, #3c2a21)', effectType: 'twinkle', effectEmoji: '🎆 🎈 🎉' };
-  }
-  if (/ocean|dagat|beach|wave|alon|mar|playa|mer|바다|海|water|tubig|jellyfish|mermaid/.test(p)) {
-    return { bubbleColor: '#00838f', bgStyle: 'linear-gradient(135deg, rgba(0,180,219,0.38), rgba(0,131,176,0.45))', effectType: 'float', effectEmoji: '🫧 🐚 🪼' };
-  }
-  if (/butterfly|paruparo|firefly|alitaptap|forest|gubat|nature|kalikasan|green|berde|bosque|숲|森/.test(p)) {
-    return { bubbleColor: '#2e7d32', bgStyle: 'linear-gradient(135deg, #0b2416, #1b4332)', effectType: 'swirl', effectEmoji: '🦋 🍃 ✨' };
-  }
-  if (/fire|apoy|hot|init|fuego|불|火|dragon/.test(p)) {
-    return { bubbleColor: '#d84315', bgStyle: 'linear-gradient(135deg, #2b0902, #5c1605)', effectType: 'float', effectEmoji: '🔥 ✨ 💥' };
+  if (/shooting\s*st(ar|air)|bulalakaw|meteor|comet/.test(p)) {
+    matchedEmojis.push('🌠', '☄️');
+    bgStyle = 'linear-gradient(135deg, #070b19, #151b3b, #281b4b)';
+  } else if (/star|bituin|galaxy|night|gabi|estrellas|별|星/.test(p)) {
+    matchedEmojis.push('✨', '🌟');
+    bgStyle = 'linear-gradient(135deg, #090d16, #1b1440, #2c1e5c)';
   }
 
+  if (/puso|heart|love|mahal|pag-ibig|amor|사랑|하트|愛|ハート|pink|romantic/.test(p)) {
+    matchedEmojis.push('❤️', '💕');
+    bubbleColor = '#e91e63';
+    if (!/shooting|night|gabi|galaxy/.test(p)) {
+      bgStyle = 'linear-gradient(135deg, rgba(255,105,180,0.35), rgba(233,30,99,0.3))';
+    }
+  }
+  if (/pera|money|gold|ginto|rich|cash|dollar|peso|금|金|coin/.test(p)) {
+    matchedEmojis.push('💸', '🪙');
+    bubbleColor = '#d4af37';
+  }
+  if (/sakura|cherry|blossom|bulaklak|flower|벚꽃|桜/.test(p)) {
+    matchedEmojis.push('🌸', '🌺');
+    bubbleColor = '#ec407a';
+  }
+  if (/snow|nyebe|niyebe|winter|눈|雪/.test(p)) {
+    matchedEmojis.push('❄️', '☃️');
+    bubbleColor = '#0288d1';
+  }
+  if (/ulan|rain|비|雨|kape|coffee/.test(p)) {
+    matchedEmojis.push('💧', '☔');
+    bubbleColor = '#0097a7';
+  }
+  if (/firework|paputok|party|불꽃|花火|birthday|balloon/.test(p)) {
+    matchedEmojis.push('🎆', '🎈');
+    bubbleColor = '#f57c00';
+  }
+  if (/ocean|dagat|beach|wave|바다|海|jellyfish|mermaid/.test(p)) {
+    matchedEmojis.push('🫧', '🪼');
+    bubbleColor = '#00838f';
+  }
+  if (/butterfly|paruparo|firefly|alitaptap|forest|gubat|leaf|dahon/.test(p)) {
+    matchedEmojis.push('🦋', '🍃');
+    bubbleColor = '#2e7d32';
+  }
+  if (/fire|apoy|hot|불|火/.test(p)) {
+    matchedEmojis.push('🔥', '✨');
+    bubbleColor = '#d84315';
+  }
+
+  if (!matchedEmojis.length) matchedEmojis.push('✨', '💫', '🌟');
   return {
-    bubbleColor: '#6a1b9a',
-    bgStyle: 'linear-gradient(135deg, rgba(106,27,154,0.35), rgba(0,132,255,0.3))',
-    effectType: 'twinkle',
-    effectEmoji: '✨ 💫 🌟'
+    bubbleColor,
+    bgStyle,
+    customHtml: '',
+    effectType: 'mixed',
+    effectEmoji: [...new Set(matchedEmojis)].join(' ')
   };
 }
 
@@ -822,7 +850,7 @@ async function applyAiThemePrompt() {
   const applyBtn = inputEl.nextElementSibling;
   const origLabel = applyBtn ? applyBtn.textContent : 'Apply';
   if (applyBtn) {
-    applyBtn.textContent = '✨...';
+    applyBtn.textContent = '✨ AI...';
     applyBtn.disabled = true;
   }
 
@@ -834,7 +862,7 @@ async function applyAiThemePrompt() {
       body: JSON.stringify({ prompt: promptText })
     });
     const data = await res.json();
-    if (res.ok && !data.useLocalFallback && data.bubbleColor) {
+    if (res.ok && !data.useLocalFallback && (data.customHtml || data.bubbleColor)) {
       result = data;
     }
   } catch (e) {}
@@ -852,9 +880,10 @@ async function applyAiThemePrompt() {
     bubbleColor: result.bubbleColor,
     bgStyle: result.bgStyle,
     bgImage: '',
+    customHtml: result.customHtml || '',
     aiPrompt: promptText,
-    effectType: result.effectType,
-    effectEmoji: result.effectEmoji
+    effectType: result.effectType || 'custom',
+    effectEmoji: result.effectEmoji || ''
   });
   closePrivateSettings();
 }
@@ -876,28 +905,35 @@ function applyRoomThemeToUI(theme) {
   if (!layer) return;
   layer.innerHTML = '';
 
+  if (theme.customHtml) {
+    layer.innerHTML = theme.customHtml;
+    return;
+  }
+
   if (!theme.effectType || !theme.effectEmoji) return;
 
-  const animMap = {
-    float: 'aiFloatAnim',
-    twinkle: 'aiTwinkleAnim',
-    swirl: 'aiSwirlAnim',
-    pulse: 'aiPulseAnim',
-    fall: 'aiFallAnim'
-  };
-  const animName = animMap[theme.effectType] || 'aiFallAnim';
   const emojiList = theme.effectEmoji.split(/\s+/).filter(Boolean);
   if (!emojiList.length) return;
 
-  for (let i = 0; i < 24; i++) {
+  const getAnimForEmoji = (em) => {
+    if (/🌠|☄️/.test(em)) return 'aiShootAnim';
+    if (/❤️|💕|💖|💗|🫧|🎈|🔥|☀️/.test(em)) return 'aiFloatAnim';
+    if (/✨|🌟|💫|🎆|⭐/.test(em)) return 'aiTwinkleAnim';
+    if (/🦋|🍃/.test(em)) return 'aiSwirlAnim';
+    return theme.effectType === 'float' ? 'aiFloatAnim' : (theme.effectType === 'twinkle' ? 'aiTwinkleAnim' : 'aiFallAnim');
+  };
+
+  for (let i = 0; i < 28; i++) {
+    const em = emojiList[i % emojiList.length];
+    const animName = getAnimForEmoji(em);
     const span = document.createElement('span');
-    span.textContent = emojiList[i % emojiList.length];
+    span.textContent = em;
     const left = Math.floor(Math.random() * 96);
     const top = Math.floor(Math.random() * 92);
-    const size = 14 + Math.floor(Math.random() * 16);
-    const dur = (4 + Math.random() * 5).toFixed(1);
+    const size = /🌠|☄️/.test(em) ? (20 + Math.floor(Math.random() * 12)) : (14 + Math.floor(Math.random() * 14));
+    const dur = animName === 'aiShootAnim' ? (2.2 + Math.random() * 2.5).toFixed(1) : (4 + Math.random() * 5).toFixed(1);
     const delay = (Math.random() * 4).toFixed(1);
-    const isCentered = theme.effectType === 'twinkle' || theme.effectType === 'swirl' || theme.effectType === 'pulse';
+    const isCentered = animName === 'aiTwinkleAnim' || animName === 'aiSwirlAnim' || animName === 'aiPulseAnim';
 
     span.style.cssText = `
       position: absolute;
