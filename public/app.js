@@ -75,6 +75,7 @@ async function initAppAfterAuth() {
   socket.emit('register-user', String(currentUser._id));
   await loadUsers();
   openChat('global', 'Global Messenger Room', '', '#0084ff', '');
+  document.body.classList.remove('mobile-chat-open');
 }
 
 function renderAvatarElement(el, name, avatar, color = '#0084ff') {
@@ -711,6 +712,7 @@ function openForwardModal(text) {
 function closeForwardModal() {
   document.getElementById('forwardOverlay').style.display = 'none';
 }
+
 function viewMyAvatar() {
   openPhotoViewer('My Profile Photo', currentUser.name, currentUser.avatar, currentUser.color, true);
 }
@@ -774,6 +776,7 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
+
 socket.on('connect', () => {
   if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
 });
@@ -880,6 +883,7 @@ socket.on('user-stop-typing', ({ room, senderId }) => {
     document.getElementById(`typing-${senderId}`)?.remove();
   }
 });
+
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
@@ -982,6 +986,7 @@ function createPeerConnection(partnerId) {
 
   return pc;
 }
+
 window.startCall = async function(callType = 'video') {
   if (!activeChat || activeChat.id === 'global') {
     alert('Pumili muna ng kausap sa Private Chat.');
@@ -1085,6 +1090,7 @@ window.acceptIncomingCall = async function() {
     endCallCleanup();
   }
 };
+
 window.declineIncomingCall = function() {
   stopRingtone();
   if (currentCallPartnerId) socket.emit('reject-call', { to: currentCallPartnerId });
@@ -1237,6 +1243,8 @@ socket.off('call-ended');
 socket.on('call-ended', () => {
   endCallCleanup();
 });
-function toggleMobileSidebar() {
-  document.body.classList.toggle('mobile-sidebar-hidden');
+
+function goBackToChats() {
+  document.body.classList.remove('mobile-chat-open');
 }
+
