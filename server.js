@@ -58,7 +58,9 @@ const roomThemeSchema = new mongoose.Schema({
   customHtml: { type: String, default: '' },
   aiPrompt: { type: String, default: '' },
   effectType: { type: String, default: '' },
-  effectEmoji: { type: String, default: '' }
+  effectEmoji: { type: String, default: '' },
+  ringtone: { type: String, default: 'classic' },
+  ringtoneAudio: { type: String, default: '' }
 }, { timestamps: true, strict: false });
 
 const User = mongoose.model('User', userSchema);
@@ -207,15 +209,15 @@ app.post('/api/avatar', async (req, res) => {
 app.get('/api/room-theme/:room', async (req, res) => {
   try {
     const theme = await RoomTheme.findOne({ room: req.params.room }).lean();
-    res.json(theme || { room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+    res.json(theme || { room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' });
   } catch (err) {
-    res.json({ room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+    res.json({ room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' });
   }
 });
 
 app.post('/api/room-theme', async (req, res) => {
   try {
-    const { room, bubbleColor, bgStyle, bgImage, customHtml, aiPrompt, effectType, effectEmoji } = req.body;
+    const { room, bubbleColor, bgStyle, bgImage, customHtml, aiPrompt, effectType, effectEmoji, ringtone, ringtoneAudio } = req.body;
     if (!room) return res.status(400).json({ error: 'Missing room' });
     const updated = await RoomTheme.findOneAndUpdate(
       { room },
@@ -226,7 +228,9 @@ app.post('/api/room-theme', async (req, res) => {
         customHtml: customHtml || '',
         aiPrompt: aiPrompt || '',
         effectType: effectType || '',
-        effectEmoji: effectEmoji || ''
+        effectEmoji: effectEmoji || '',
+        ringtone: ringtone || 'classic',
+        ringtoneAudio: ringtoneAudio || ''
       },
       { upsert: true, new: true }
     );

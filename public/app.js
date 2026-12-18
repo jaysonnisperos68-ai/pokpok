@@ -5,7 +5,7 @@ let currentUser = JSON.parse(localStorage.getItem('messengerUser')) || null;
 let allUsers = [];
 let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
-let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' };
+let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' };
 let aiCanvasAnimId = null;
 let authMode = 'login';
 let forwardMessageText = '';
@@ -332,7 +332,7 @@ async function openChat(id, name, avatar, color, statusText) {
     document.getElementById('headerStatus').style.display = 'none';
     document.getElementById('infoName').textContent = 'Global Messenger Room';
     document.getElementById('infoDesc').textContent = 'Lahat ng online ay kasali sa room na ito.';
-    applyRoomThemeToUI({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+    applyRoomThemeToUI({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' });
   } else {
     renderAvatarElement(document.getElementById('headerAvatar'), name, avatar, color);
     renderAvatarElement(document.getElementById('infoAvatar'), name, avatar, color);
@@ -678,10 +678,28 @@ function exportCurrentChatTxt() {
 function openPrivateSettings() {
   if (!activeChat || activeChat.id === 'global') return;
   document.getElementById('aiEffectPromptInput').value = currentRoomTheme.aiPrompt || '';
+
+  const sel = document.getElementById('ringtonePresetSelect');
+  const opt = document.getElementById('customRingtoneOption');
+  if (sel) {
+    if (currentRoomTheme.ringtone === 'custom' && currentRoomTheme.ringtoneAudio) {
+      if (opt) opt.disabled = false;
+      sel.value = 'custom';
+    } else {
+      if (opt) opt.disabled = !currentRoomTheme.ringtoneAudio;
+      sel.value = currentRoomTheme.ringtone || 'classic';
+    }
+  }
   document.getElementById('privateSettingsOverlay').style.display = 'flex';
 }
 
 function closePrivateSettings() {
+  if (isPreviewingRingtone) {
+    stopRingtone();
+    isPreviewingRingtone = false;
+    const btn = document.getElementById('previewRingtoneBtn');
+    if (btn) btn.textContent = '▶️ Test';
+  }
   document.getElementById('privateSettingsOverlay').style.display = 'none';
 }
 
@@ -718,8 +736,55 @@ function selectPresetBackground(cssBg) {
   saveRoomThemeToServer({ bgStyle: cssBg, bgImage: '', customHtml: '' });
 }
 
+function selectPresetRingtone(presetName) {
+  if (presetName === 'custom') return;
+  saveRoomThemeToServer({ ringtone: presetName, ringtoneAudio: '' });
+}
+
+let isPreviewingRingtone = false;
+function togglePreviewRingtone() {
+  const btn = document.getElementById('previewRingtoneBtn');
+  if (isPreviewingRingtone) {
+    stopRingtone();
+    isPreviewingRingtone = false;
+    if (btn) btn.textContent = '▶️ Test';
+    return;
+  }
+  isPreviewingRingtone = true;
+  if (btn) btn.textContent = '⏹️ Stop';
+  startRingtone(currentRoomTheme);
+  setTimeout(() => {
+    if (isPreviewingRingtone) {
+      stopRingtone();
+      isPreviewingRingtone = false;
+      if (btn) btn.textContent = '▶️ Test';
+    }
+  }, 5000);
+}
+
+document.getElementById('ringtoneFileInput')?.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+  if (file.size > 3 * 1024 * 1024) {
+    alert('Masyadong malaki ang audio file (max 3MB para mabilis mag-load).');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    const audioDataUrl = ev.target.result;
+    await saveRoomThemeToServer({ ringtone: 'custom', ringtoneAudio: audioDataUrl });
+    const sel = document.getElementById('ringtonePresetSelect');
+    const opt = document.getElementById('customRingtoneOption');
+    if (opt) opt.disabled = false;
+    if (sel) sel.value = 'custom';
+    alert('Na-save na ang custom ringtone ninyo!');
+  };
+  reader.readAsDataURL(file);
+});
+
 function resetPrivateRoomTheme() {
-  saveRoomThemeToServer({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+  saveRoomThemeToServer({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' });
   closePrivateSettings();
 }
 
@@ -1442,6 +1507,7 @@ let incomingOffer = null;
 let incomingCallType = 'video';
 let iceCandidateQueue = [];
 let ringtoneInterval = null;
+let customRingtonePlayer = null;
 let isSpeakerOn = true;
 let currentFacingMode = 'user';
 let callTimerInterval = null;
@@ -1469,26 +1535,49 @@ function stopCallTimer() {
   callSeconds = 0;
 }
 
-function startRingtone() {
+function startRingtone(themeOverride = null) {
   stopRingtone();
+  const activeTheme = themeOverride || currentRoomTheme || {};
+
+  if (activeTheme.ringtone === 'custom' && activeTheme.ringtoneAudio) {
+    try {
+      customRingtonePlayer = new Audio(activeTheme.ringtoneAudio);
+      customRingtonePlayer.loop = true;
+      customRingtonePlayer.play().catch(() => {});
+      return;
+    } catch (e) {}
+  }
+
+  const preset = activeTheme.ringtone || 'classic';
+  const patterns = {
+    classic: { type: 'sine', notes: [520, 660], step: 0.15, gap: 1800 },
+    romantic: { type: 'sine', notes: [523.25, 659.25, 783.99, 1046.5], step: 0.18, gap: 2000 },
+    piano: { type: 'triangle', notes: [440, 554.37, 659.25, 880, 659.25], step: 0.16, gap: 2100 },
+    marimba: { type: 'sine', notes: [587.33, 739.99, 880, 739.99, 880], step: 0.12, gap: 1700 },
+    arcade: { type: 'square', notes: [440, 587.33, 659.25, 880], step: 0.11, gap: 1600 }
+  };
+  const cfg = patterns[preset] || patterns.classic;
+
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     const ctx = new AudioCtx();
-    const playBeep = () => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      osc.frequency.setValueAtTime(660, ctx.currentTime + 0.15);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.45);
+    const playPattern = () => {
+      cfg.notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = cfg.type;
+        const startAt = ctx.currentTime + idx * cfg.step;
+        osc.frequency.setValueAtTime(freq, startAt);
+        gain.gain.setValueAtTime(cfg.type === 'square' ? 0.07 : 0.15, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + cfg.step + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(startAt);
+        osc.stop(startAt + cfg.step + 0.2);
+      });
     };
-    playBeep();
-    ringtoneInterval = setInterval(playBeep, 1800);
+    playPattern();
+    ringtoneInterval = setInterval(playPattern, cfg.gap);
   } catch (e) {}
 }
 
@@ -1496,6 +1585,13 @@ function stopRingtone() {
   if (ringtoneInterval) {
     clearInterval(ringtoneInterval);
     ringtoneInterval = null;
+  }
+  if (customRingtonePlayer) {
+    try {
+      customRingtonePlayer.pause();
+      customRingtonePlayer.currentTime = 0;
+    } catch (e) {}
+    customRingtonePlayer = null;
   }
 }
 
@@ -1559,7 +1655,7 @@ window.startCall = async function(callType = 'video') {
     }
 
     document.getElementById('activeCallStatus').textContent = 'Ringing...';
-    startRingtone();
+    startRingtone(currentRoomTheme);
 
     peerConnection = createPeerConnection(currentCallPartnerId);
     localStream.getTracks().forEach((track) => peerConnection.addTrack(track, localStream));
@@ -1730,7 +1826,7 @@ function endCallCleanup() {
 }
 
 socket.off('incoming-call');
-socket.on('incoming-call', ({ from, offer, callType, callerName, callerAvatar }) => {
+socket.on('incoming-call', async ({ from, offer, callType, callerName, callerAvatar }) => {
   currentCallPartnerId = String(from);
   incomingOffer = offer;
   incomingCallType = callType || 'video';
@@ -1743,7 +1839,15 @@ socket.on('incoming-call', ({ from, offer, callType, callerName, callerAvatar })
   document.getElementById('incomingCallTypeText').textContent =
     incomingCallType === 'video' ? 'Incoming Video Call...' : 'Incoming Voice Call...';
   document.getElementById('incomingCallOverlay').style.display = 'flex';
-  startRingtone();
+
+  try {
+    const privateRoom = getRoomId(from);
+    const res = await fetch(`/api/room-theme/${privateRoom}`);
+    const callerRoomTheme = await res.json();
+    startRingtone(callerRoomTheme);
+  } catch (e) {
+    startRingtone();
+  }
 });
 
 socket.off('call-answered');
