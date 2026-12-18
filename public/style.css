@@ -596,6 +596,7 @@ body {
     display: flex !important;
     flex: 1;
     min-width: 0;
+    border-right: none !important;
   }
 
   .back-btn {
@@ -603,7 +604,7 @@ body {
   }
 
   .conv-header {
-    padding: 8px 6px;
+    padding: 8px 8px;
   }
 
   .conv-left {
@@ -611,81 +612,63 @@ body {
   }
 
   .conv-left .avatar {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     font-size: 12px;
   }
 
   .conv-left h3 {
-    font-size: 12px;
-  }
-
-  .conv-left span {
-    font-size: 9px;
-  }
-
-  .call-header-btns {
-    gap: 4px;
-  }
-
-  .call-icon-btn {
-    width: 28px;
-    height: 28px;
     font-size: 13px;
   }
 
+  .conv-left span {
+    font-size: 10px;
+  }
+
+  .call-header-btns {
+    gap: 6px;
+  }
+
+  .call-icon-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+
   .messages-area {
-    padding: 8px 6px;
+    padding: 10px 8px;
   }
 
   .msg-bubble {
-    font-size: 12px !important;
-    padding: 7px 10px !important;
-    max-width: 155px !important;
+    font-size: 13px !important;
+    padding: 8px 12px !important;
+    max-width: 215px !important;
   }
 
   .input-bar {
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-    gap: 4px;
+    padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+    gap: 6px;
   }
 
   .input-bar .call-icon-btn {
-    width: 28px;
-    height: 28px;
-    font-size: 14px !important;
+    width: 32px;
+    height: 32px;
+    font-size: 16px !important;
     padding: 2px !important;
   }
 
   .input-bar input {
-    padding: 7px 10px;
-    font-size: 12px;
+    padding: 8px 12px;
+    font-size: 13px;
   }
 
   .send-btn {
-    padding: 7px 10px;
-    font-size: 11px;
+    padding: 8px 12px;
+    font-size: 12px;
   }
 
   .info-panel {
-    display: flex !important;
-    width: 72px;
-    min-width: 72px;
-    padding: 12px 4px;
-  }
-
-  .info-panel .avatar {
-    width: 38px;
-    height: 38px;
-    font-size: 15px;
-    margin-bottom: 6px;
-  }
-
-  .info-panel h3 {
-    font-size: 11px;
-    word-break: break-word;
-  }
-
-  .info-panel p {
-    font-size: 9px !important;
+    display: none !important;
+    border-left: none !important;
   }
 }
