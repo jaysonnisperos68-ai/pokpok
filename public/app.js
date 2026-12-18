@@ -161,7 +161,7 @@ function renderUsersList() {
       border-radius: 18px;
       font-size: 14.5px;
       line-height: 1.35;
-      max-width: 270px;
+      max-width: 280px;
       word-wrap: break-word;
       user-select: none;
       -webkit-user-select: none;
@@ -419,6 +419,66 @@ socket.on('message-edited', ({ messageId, newText }) => {
   const bubble = document.getElementById(`bubble-text-${messageId}`);
   if (bubble) bubble.textContent = newText;
 });
+function formatTextWithLinks(escapedText) {
+  return escapedText.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="color:inherit; text-decoration:underline; word-break:break-all; font-weight:600;">${url}</a>`;
+  });
+}
+
+function getEmbedPlayerHtml(rawText) {
+  const urlMatch = (rawText || '').match(/(https?:\/\/[^\s]+)/i);
+  if (!urlMatch) return '';
+  const url = urlMatch[1];
+
+  const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  if (ytMatch) {
+    const videoId = ytMatch[1];
+    return `
+      <div onclick="event.stopPropagation()" style="margin-top:8px; border-radius:12px; overflow:hidden; background:#000; width:245px; max-width:100%;">
+        <iframe width="100%" height="150" src="https://youtube.com{videoId}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen style="display:block;"></iframe>
+      </div>
+    `;
+  }
+
+  if (/facebook\.com\/.*(?:videos|watch|reel|share\/v|share\/r)|fb\.watch\//i.test(url)) {
+    const encodedUrl = encodeURIComponent(url);
+    return `
+      <div onclick="event.stopPropagation()" style="margin-top:8px; border-radius:12px; overflow:hidden; background:#000; width:245px; max-width:100%;">
+        <iframe src="https://facebook.com{encodedUrl}&show_text=false&width=245" width="245" height="160" style="border:none; overflow:hidden; display:block;" scrolling="no" frameborder="0" allowfullscreen="true" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"></iframe>
+      </div>
+    `;
+  }
+
+  return '';
+}
+
+async function hydrateGenericLinkCard(cardId, url) {
+  const cardEl = document.getElementById(cardId);
+  if (!cardEl) return;
+  try {
+    const res = await fetch(`/api/link-preview?url=${encodeURIComponent(url)}`);
+    const data = await res.json();
+    if (!data.title && !data.image) return;
+
+    const safeTitle = (data.title || data.siteName || url).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeDesc = (data.description || '').slice(0, 90).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const imgHtml = data.image
+      ? `<img src="${data.image}" style="width:100%; max-height:130px; object-fit:cover; display:block;" onerror="this.style.display='none'">`
+      : '';
+
+    cardEl.innerHTML = `
+      <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:block; margin-top:8px; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.18); text-decoration:none; color:inherit; border:1px solid rgba(255,255,255,0.15);">
+        ${imgHtml}
+        <div style="padding:8px 10px;">
+          <div style="font-size:10px; opacity:0.75; text-transform:uppercase;">${data.siteName || ''}</div>
+          <div style="font-size:12.5px; font-weight:700; line-height:1.25; margin-top:2px;">${safeTitle}</div>
+          ${safeDesc ? `<div style="font-size:11px; opacity:0.85; margin-top:3px; line-height:1.25;">${safeDesc}...</div>` : ''}
+        </div>
+      </a>
+    `;
+  } catch (e) {}
+}
+
 function appendMessageToUI(msg) {
   const area = document.getElementById('messagesArea');
   const isMe = String(msg.senderId) === String(currentUser._id);
@@ -445,6 +505,12 @@ function appendMessageToUI(msg) {
     : '';
 
   const safeText = (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const linkedTextHtml = formatTextWithLinks(safeText);
+  const embedPlayerHtml = getEmbedPlayerHtml(msg.text || '');
+  const firstUrlMatch = !embedPlayerHtml ? (msg.text || '').match(/(https?:\/\/[^\s]+)/i) : null;
+  const linkCardId = firstUrlMatch ? `link-card-${msgId}` : '';
+  const linkCardSlot = linkCardId ? `<div id="${linkCardId}"></div>` : '';
+
   const escapedForAttr = (msg.text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
   const imageHtml = msg.image
@@ -485,7 +551,7 @@ function appendMessageToUI(msg) {
         ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
         oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}', this);"
-        style="cursor:pointer;">${imageHtml}${safeText}</div>
+        style="cursor:pointer;">${imageHtml}${linkedTextHtml}${embedPlayerHtml}${linkCardSlot}</div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         ${threeDotsBlock}
@@ -498,6 +564,10 @@ function appendMessageToUI(msg) {
   if (typingEl) area.insertBefore(row, typingEl);
   else area.appendChild(row);
   area.scrollTop = area.scrollHeight;
+
+  if (linkCardId && firstUrlMatch) {
+    hydrateGenericLinkCard(linkCardId, firstUrlMatch[1]);
+  }
 }
 
 document.getElementById('chatForm').onsubmit = async function(e) {

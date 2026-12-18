@@ -284,6 +284,49 @@ Return ONLY a valid JSON object (no markdown, no backticks) with these exact key
     res.json({ useLocalFallback: true });
   }
 });
+
+app.get('/api/link-preview', async (req, res) => {
+  try {
+    const targetUrl = req.query.url;
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+      return res.status(400).json({ error: 'Invalid URL' });
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const response = await fetch(targetUrl, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; MessengerPreviewBot/1.0)',
+        'Accept-Language': 'en-US,en;q=0.9'
+      }
+    });
+    clearTimeout(timeout);
+
+    const html = await response.text();
+    const getMeta = (prop) => {
+      const m1 = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, 'i'));
+      if (m1) return m1[1];
+      const m2 = html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${prop}["']`, 'i'));
+      return m2 ? m2[1] : '';
+    };
+
+    const titleTag = (html.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] || '';
+    const title = (getMeta('og:title') || getMeta('twitter:title') || titleTag).trim();
+    const description = (getMeta('og:description') || getMeta('description') || '').trim();
+    let image = (getMeta('og:image') || getMeta('twitter:image') || '').trim();
+    const siteName = (getMeta('og:site_name') || new URL(targetUrl).hostname).trim();
+
+    if (image && image.startsWith('/')) {
+      const u = new URL(targetUrl);
+      image = `${u.protocol}//${u.host}${image}`;
+    }
+
+    res.json({ url: targetUrl, title, description, image, siteName });
+  } catch (err) {
+    res.json({ url: req.query.url, title: '', description: '', image: '', siteName: '' });
+  }
+});
 app.post('/api/messages', async (req, res) => {
   try {
     const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image } = req.body;
