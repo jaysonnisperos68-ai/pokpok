@@ -1237,3 +1237,6 @@ socket.off('call-ended');
 socket.on('call-ended', () => {
   endCallCleanup();
 });
+function toggleMobileSidebar() {
+  document.body.classList.toggle('mobile-sidebar-hidden');
+}

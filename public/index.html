@@ -4,12 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
   <input type="file" id="chatImageInput" accept="image/*" style="display:none;">
-
   <div class="login-overlay" id="loginOverlay">
     <form class="login-card" id="loginForm">
       <div class="auth-tabs">
@@ -26,7 +25,6 @@
       <button type="submit" id="authSubmitBtn">Log In</button>
     </form>
   </div>
-
   <div class="login-overlay" id="forwardOverlay" style="display:none;" onclick="closeForwardModal()">
     <div class="login-card" onclick="event.stopPropagation()">
       <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -37,7 +35,6 @@
       <div id="forwardContactsList" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
     </div>
   </div>
-
   <div class="login-overlay" id="settingsOverlay" style="display:none; z-index:9600;" onclick="closeSettingsModal()">
     <div class="login-card" style="max-width:400px; width:92%; max-height:85vh; overflow-y:auto;" onclick="event.stopPropagation()">
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
@@ -59,7 +56,6 @@
           <span style="color:var(--text-sub);">›</span>
         </button>
       </div>
-
       <div id="adminModerationSection" style="display:none; margin-top:12px; border-top:1px solid rgba(128,128,128,0.2); padding-top:12px;">
         <h4 style="font-size:14px; color:#0084ff; margin-bottom:4px;">🛡️ Creator User Management</h4>
         <p style="font-size:12px; color:var(--text-sub); margin-bottom:8px;">Alisin ang mga hindi kaaya-ayang user accounts sa app.</p>
@@ -71,7 +67,6 @@
       </button>
     </div>
   </div>
-
   <div class="photo-viewer-overlay" id="photoViewerOverlay" style="display:none;" onclick="closePhotoViewer()">
     <div class="photo-viewer-box" onclick="event.stopPropagation()">
       <div class="photo-viewer-top">
@@ -82,6 +77,7 @@
       <button type="button" class="photo-change-btn" id="photoChangeBtn" style="display:none;" onclick="triggerAvatarUpload()">📷 Change Profile Picture</button>
     </div>
   </div>
+
   <div class="login-overlay" id="incomingCallOverlay" style="display:none; z-index:9999;">
     <div class="login-card" style="align-items:center; text-align:center;">
       <div class="avatar" id="incomingCallerAvatar" style="width:72px; height:72px; font-size:26px;">?</div>
@@ -93,7 +89,6 @@
       </div>
     </div>
   </div>
-
   <div class="call-screen-overlay" id="activeCallOverlay" style="display:none; z-index:9998;">
     <video id="remoteVideo" autoplay playsinline></video>
     <video id="localVideo" autoplay playsinline muted></video>
@@ -110,7 +105,7 @@
       <button type="button" class="call-ctrl-btn hangup" onclick="hangupCall()" title="End Call">📵</button>
     </div>
   </div>
-  <div class="chats-panel" style="display:flex; flex-direction:column;">
+  <div class="chats-panel">
     <div class="chats-header">
       <div style="display:flex; align-items:center; gap:10px;">
         <div class="my-avatar-btn" id="headerMyAvatar" onclick="viewMyAvatar()" title="View / Change Profile Picture">?</div>
@@ -121,8 +116,7 @@
         <button class="theme-btn" onclick="toggleDarkMode()" title="Dark Mode">🌓</button>
       </div>
     </div>
-
-    <div class="chat-list" style="flex:1; overflow-y:auto;">
+    <div class="chat-list">
       <div class="section-label">Group Chat</div>
       <div class="chat-item active" id="item-global" onclick="openChat('global', 'Global Messenger Room', '', '#0084ff', '')">
         <div class="chat-meta">
@@ -136,18 +130,17 @@
       <div id="onlineUsersList"></div>
     </div>
 
-    <div style="padding:10px 14px; border-top:1px solid rgba(128,128,128,0.18);">
-      <button type="button" onclick="openSettingsModal()" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 14px; border-radius:12px; border:none; background:var(--bg-input, #e4e6eb); color:var(--text-main, #050505); font-weight:600; font-size:14px; cursor:pointer;">
+    <div class="sidebar-footer">
+      <button type="button" onclick="openSettingsModal()" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px; padding:11px 14px; border-radius:12px; border:none; background:var(--bg-input); color:var(--text-main); font-weight:600; font-size:14px; cursor:pointer;">
         <span>⚙️</span>
         <span>Settings</span>
       </button>
     </div>
   </div>
-
   <div class="conversation-panel">
     <div class="conv-header">
       <div class="conv-left">
-        <button class="back-btn" onclick="document.body.classList.remove('mobile-chat-open')">←</button>
+        <button type="button" class="back-btn" id="toggleSidebarBtn" onclick="toggleMobileSidebar()" title="Show / Hide Chats">☰</button>
         <div class="avatar" id="headerAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer; display:none;" title="View Profile Picture"></div>
         <div>
           <h3 id="headerName">● 1 Online</h3>
@@ -159,7 +152,6 @@
         <button type="button" class="call-icon-btn" onclick="startCall('video')" title="Video Call">📹</button>
       </div>
     </div>
-
     <div class="globe-bar-wrap" id="globeBarWrap">
       <div class="globe-pill-bar">
         <div class="globe-status" id="globeStatusIcon" title="1 Online">🌐</div>
@@ -174,7 +166,6 @@
       <button type="submit" class="send-btn">Send</button>
     </form>
   </div>
-
   <div class="info-panel">
     <div class="avatar" id="infoAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer; display:none;" title="View Profile Picture"></div>
     <h3 id="infoName">Global Messenger Room</h3>

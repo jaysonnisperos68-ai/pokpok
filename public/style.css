@@ -526,6 +526,10 @@ body {
     display: flex !important;
   }
 
+  body.mobile-sidebar-hidden .chats-panel {
+    display: none !important;
+  }
+
   .chats-header {
     padding: 8px 6px;
     flex-wrap: wrap;
@@ -600,7 +604,12 @@ body {
   }
 
   .back-btn {
-    display: none !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    font-size: 16px;
   }
 
   .conv-header {
@@ -643,6 +652,10 @@ body {
     font-size: 13px !important;
     padding: 8px 12px !important;
     max-width: 215px !important;
+  }
+
+  body.mobile-sidebar-hidden .msg-bubble {
+    max-width: 280px !important;
   }
 
   .input-bar {
