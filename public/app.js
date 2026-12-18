@@ -5,6 +5,7 @@ let currentUser = JSON.parse(localStorage.getItem('messengerUser')) || null;
 let allUsers = [];
 let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
+let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' };
 let authMode = 'login';
 let forwardMessageText = '';
 var typingTimeout = null;
@@ -153,6 +154,7 @@ function renderUsersList() {
   const style = document.createElement('style');
   style.id = 'bubbleReactionStyles';
   style.textContent = `
+    :root { --chat-bubble-bg: #0084ff; }
     .msg-bubble {
       padding: 10px 15px;
       border-radius: 18px;
@@ -165,7 +167,7 @@ function renderUsersList() {
       box-shadow: 0 1px 2px rgba(0,0,0,0.08);
     }
     .msg-row.me .msg-bubble {
-      background: #0084ff;
+      background: var(--chat-bubble-bg, #0084ff);
       color: #ffffff;
       border-bottom-right-radius: 4px;
     }
@@ -221,6 +223,18 @@ function renderUsersList() {
       background: #3a3b3c;
       border-color: #4e4f50;
       color: #fff;
+    }
+    @keyframes aiFallAnim {
+      0% { transform: translateY(-10vh) rotate(0deg); opacity: 0.95; }
+      100% { transform: translateY(110vh) rotate(360deg); opacity: 0.2; }
+    }
+    @keyframes aiFloatAnim {
+      0% { transform: translateY(105vh) scale(0.8); opacity: 0.9; }
+      100% { transform: translateY(-10vh) scale(1.2); opacity: 0.15; }
+    }
+    @keyframes aiTwinkleAnim {
+      0%, 100% { transform: scale(0.7); opacity: 0.25; }
+      50% { transform: scale(1.3); opacity: 1; }
     }
   `;
   document.head.appendChild(style);
@@ -329,6 +343,7 @@ async function openChat(id, name, avatar, color, statusText) {
     document.getElementById('headerStatus').style.display = 'none';
     document.getElementById('infoName').textContent = 'Global Messenger Room';
     document.getElementById('infoDesc').textContent = 'Lahat ng online ay kasali sa room na ito.';
+    applyRoomThemeToUI({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
   } else {
     renderAvatarElement(document.getElementById('headerAvatar'), name, avatar, color);
     renderAvatarElement(document.getElementById('infoAvatar'), name, avatar, color);
@@ -338,6 +353,7 @@ async function openChat(id, name, avatar, color, statusText) {
     document.getElementById('headerStatus').textContent = isOnline ? 'Active now' : 'Offline';
     document.getElementById('infoName').textContent = name;
     document.getElementById('infoDesc').textContent = isOnline ? 'Active now' : 'Offline';
+    await loadRoomTheme(getRoomId(id));
   }
 
   const room = getRoomId(id);
@@ -670,6 +686,229 @@ function exportCurrentChatTxt() {
   a.download = `chat-${activeChat.name.replace(/\s+/g, '_')}.txt`;
   a.click();
 }
+function openPrivateSettings() {
+  if (!activeChat || activeChat.id === 'global') return;
+  document.getElementById('aiEffectPromptInput').value = currentRoomTheme.aiPrompt || '';
+  document.getElementById('privateSettingsOverlay').style.display = 'flex';
+}
+
+function closePrivateSettings() {
+  document.getElementById('privateSettingsOverlay').style.display = 'none';
+}
+
+async function loadRoomTheme(room) {
+  try {
+    const res = await fetch(`/api/room-theme/${room}`);
+    const theme = await res.json();
+    currentRoomTheme = theme;
+    applyRoomThemeToUI(theme);
+  } catch (e) {}
+}
+
+async function saveRoomThemeToServer(updatedFields) {
+  if (!activeChat || activeChat.id === 'global') return;
+  const room = getRoomId(activeChat.id);
+  const payload = { ...currentRoomTheme, ...updatedFields, room };
+  currentRoomTheme = payload;
+  applyRoomThemeToUI(payload);
+
+  try {
+    await fetch('/api/room-theme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch (e) {}
+}
+
+function selectChatThemeColor(hexColor) {
+  saveRoomThemeToServer({ bubbleColor: hexColor });
+}
+
+function selectPresetBackground(cssBg) {
+  saveRoomThemeToServer({ bgStyle: cssBg, bgImage: '' });
+}
+
+function resetPrivateRoomTheme() {
+  saveRoomThemeToServer({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+  closePrivateSettings();
+}
+
+document.getElementById('chatBgFileInput')?.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const maxSize = 1280;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxSize || h > maxSize) {
+        if (w > h) { h = Math.round((h * maxSize) / w); w = maxSize; }
+        else { w = Math.round((w * maxSize) / h); h = maxSize; }
+      }
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const bgDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      saveRoomThemeToServer({ bgImage: bgDataUrl, bgStyle: '' });
+      closePrivateSettings();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+});
+
+function parseUniversalAiPrompt(rawPrompt) {
+  const p = (rawPrompt || '').toLowerCase();
+
+  if (/puso|heart|love|mahal|pag-ibig|amor|corazon|amour|coeur|사랑|하트|愛|ハート|pink|rosas|romantic/.test(p)) {
+    return {
+      bubbleColor: '#e91e63',
+      bgStyle: 'linear-gradient(135deg, rgba(255,105,180,0.32), rgba(233,30,99,0.28))',
+      effectType: 'float',
+      effectEmoji: '❤️'
+    };
+  }
+  if (/sakura|cherry|blossom|bulaklak|flower|flores|fleur|벚꽃|꽃|桜|花/.test(p)) {
+    return {
+      bubbleColor: '#ec407a',
+      bgStyle: 'linear-gradient(135deg, rgba(255,183,197,0.45), rgba(248,187,208,0.35))',
+      effectType: 'fall',
+      effectEmoji: '🌸'
+    };
+  }
+  if (/snow|nyebe|niyebe|winter|nieve|neige|눈|겨울|雪|冬|ice|yelo/.test(p)) {
+    return {
+      bubbleColor: '#0288d1',
+      bgStyle: 'linear-gradient(135deg, #141e30, #243b55)',
+      effectType: 'fall',
+      effectEmoji: '❄️'
+    };
+  }
+  if (/ulan|rain|lluvia|pluie|비|雨|storm|bagyo/.test(p)) {
+    return {
+      bubbleColor: '#0097a7',
+      bgStyle: 'linear-gradient(135deg, #1f2937, #374151)',
+      effectType: 'fall',
+      effectEmoji: '💧'
+    };
+  }
+  if (/star|bituin|galaxy|night|gabi|estrellas|noche|etoile|nuit|별|밤|星|夜|space|universe/.test(p)) {
+    return {
+      bubbleColor: '#7e57c2',
+      bgStyle: 'linear-gradient(135deg, #090d16, #1b1440, #2c1e5c)',
+      effectType: 'twinkle',
+      effectEmoji: '✨'
+    };
+  }
+  if (/firework|paputok|celebrate|party|fiesta|불꽃|花火|sparkle|gold|ginto|oro|금|金/.test(p)) {
+    return {
+      bubbleColor: '#f57c00',
+      bgStyle: 'linear-gradient(135deg, #1a120b, #3c2a21)',
+      effectType: 'twinkle',
+      effectEmoji: '🎆'
+    };
+  }
+  if (/ocean|dagat|beach|wave|alon|mar|playa|mer|바다|海|water|tubig|blue|asul/.test(p)) {
+    return {
+      bubbleColor: '#00838f',
+      bgStyle: 'linear-gradient(135deg, rgba(0,180,219,0.35), rgba(0,131,176,0.4))',
+      effectType: 'float',
+      effectEmoji: '🫧'
+    };
+  }
+  if (/firefly|alitaptap|forest|gubat|nature|kalikasan|green|berde|bosque|숲|森|leaf|dahon/.test(p)) {
+    return {
+      bubbleColor: '#2e7d32',
+      bgStyle: 'linear-gradient(135deg, #0b2416, #1b4332)',
+      effectType: 'twinkle',
+      effectEmoji: '🍃'
+    };
+  }
+  if (/sunset|takipsilim|atardecer|coucher|노을|夕焼け|orange|sun|araw/.test(p)) {
+    return {
+      bubbleColor: '#ef6c00',
+      bgStyle: 'linear-gradient(135deg, rgba(255,153,102,0.42), rgba(255,94,98,0.42))',
+      effectType: 'float',
+      effectEmoji: '☀️'
+    };
+  }
+
+  return {
+    bubbleColor: '#6a1b9a',
+    bgStyle: 'linear-gradient(135deg, rgba(106,27,154,0.3), rgba(0,132,255,0.28))',
+    effectType: 'twinkle',
+    effectEmoji: '✨'
+  };
+}
+
+function applyAiThemePrompt() {
+  const promptText = document.getElementById('aiEffectPromptInput').value.trim();
+  if (!promptText) return;
+  const parsed = parseUniversalAiPrompt(promptText);
+  saveRoomThemeToServer({
+    bubbleColor: parsed.bubbleColor,
+    bgStyle: parsed.bgStyle,
+    bgImage: '',
+    aiPrompt: promptText,
+    effectType: parsed.effectType,
+    effectEmoji: parsed.effectEmoji
+  });
+  closePrivateSettings();
+}
+
+function applyRoomThemeToUI(theme) {
+  document.documentElement.style.setProperty('--chat-bubble-bg', theme.bubbleColor || '#0084ff');
+  const panel = document.getElementById('conversationPanel');
+  if (panel) {
+    if (theme.bgImage) {
+      panel.style.background = `url("${theme.bgImage}") center/cover no-repeat`;
+    } else if (theme.bgStyle) {
+      panel.style.background = theme.bgStyle;
+    } else {
+      panel.style.background = 'var(--bg-main)';
+    }
+  }
+
+  const layer = document.getElementById('aiEffectsLayer');
+  if (!layer) return;
+  layer.innerHTML = '';
+
+  if (!theme.effectType || !theme.effectEmoji) return;
+
+  const animName = theme.effectType === 'float' ? 'aiFloatAnim' : (theme.effectType === 'twinkle' ? 'aiTwinkleAnim' : 'aiFallAnim');
+  for (let i = 0; i < 18; i++) {
+    const span = document.createElement('span');
+    span.textContent = theme.effectEmoji;
+    const left = Math.floor(Math.random() * 96);
+    const top = Math.floor(Math.random() * 92);
+    const size = 14 + Math.floor(Math.random() * 14);
+    const dur = (4 + Math.random() * 5).toFixed(1);
+    const delay = (Math.random() * 4).toFixed(1);
+
+    span.style.cssText = `
+      position: absolute;
+      left: ${left}%;
+      top: ${theme.effectType === 'twinkle' ? top + '%' : '-30px'};
+      font-size: ${size}px;
+      animation: ${animName} ${dur}s linear ${delay}s infinite;
+      user-select: none;
+    `;
+    layer.appendChild(span);
+  }
+}
+
+socket.on('room-theme-updated', (updatedTheme) => {
+  if (activeChat && activeChat.id !== 'global' && updatedTheme.room === getRoomId(activeChat.id)) {
+    currentRoomTheme = updatedTheme;
+    applyRoomThemeToUI(updatedTheme);
+  }
+});
 function openForwardModal(text) {
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   forwardMessageText = text;
@@ -776,7 +1015,6 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
-
 socket.on('connect', () => {
   if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
 });
@@ -883,7 +1121,6 @@ socket.on('user-stop-typing', ({ room, senderId }) => {
     document.getElementById(`typing-${senderId}`)?.remove();
   }
 });
-
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
@@ -986,7 +1223,6 @@ function createPeerConnection(partnerId) {
 
   return pc;
 }
-
 window.startCall = async function(callType = 'video') {
   if (!activeChat || activeChat.id === 'global') {
     alert('Pumili muna ng kausap sa Private Chat.');
@@ -1090,7 +1326,6 @@ window.acceptIncomingCall = async function() {
     endCallCleanup();
   }
 };
-
 window.declineIncomingCall = function() {
   stopRingtone();
   if (currentCallPartnerId) socket.emit('reject-call', { to: currentCallPartnerId });
@@ -1247,4 +1482,3 @@ socket.on('call-ended', () => {
 function goBackToChats() {
   document.body.classList.remove('mobile-chat-open');
 }
-

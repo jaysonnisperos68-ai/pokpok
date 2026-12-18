@@ -51,8 +51,19 @@ const messageSchema = new mongoose.Schema({
   reactions: [{ userId: String, emoji: String }]
 }, { timestamps: true, strict: false });
 
+const roomThemeSchema = new mongoose.Schema({
+  room: { type: String, unique: true, index: true },
+  bubbleColor: { type: String, default: '#0084ff' },
+  bgStyle: { type: String, default: '' },
+  bgImage: { type: String, default: '' },
+  aiPrompt: { type: String, default: '' },
+  effectType: { type: String, default: '' },
+  effectEmoji: { type: String, default: '' }
+}, { timestamps: true, strict: false });
+
 const User = mongoose.model('User', userSchema);
 const Message = mongoose.model('Message', messageSchema);
+const RoomTheme = mongoose.model('RoomTheme', roomThemeSchema);
 
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
@@ -194,6 +205,30 @@ app.post('/api/avatar', async (req, res) => {
   }
 });
 
+app.get('/api/room-theme/:room', async (req, res) => {
+  try {
+    const theme = await RoomTheme.findOne({ room: req.params.room }).lean();
+    res.json(theme || { room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+  } catch (err) {
+    res.json({ room: req.params.room, bubbleColor: '#0084ff', bgStyle: '', bgImage: '', aiPrompt: '', effectType: '', effectEmoji: '' });
+  }
+});
+
+app.post('/api/room-theme', async (req, res) => {
+  try {
+    const { room, bubbleColor, bgStyle, bgImage, aiPrompt, effectType, effectEmoji } = req.body;
+    if (!room) return res.status(400).json({ error: 'Missing room' });
+    const updated = await RoomTheme.findOneAndUpdate(
+      { room },
+      { bubbleColor: bubbleColor || '#0084ff', bgStyle: bgStyle || '', bgImage: bgImage || '', aiPrompt: aiPrompt || '', effectType: effectType || '', effectEmoji: effectEmoji || '' },
+      { upsert: true, new: true }
+    );
+    io.emit('room-theme-updated', updated);
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 app.post('/api/messages', async (req, res) => {
   try {
     const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image } = req.body;
@@ -224,6 +259,7 @@ app.post('/api/messages', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
 app.get('/api/messages/:room', async (req, res) => {
   try {
     const roomParam = req.params.room;

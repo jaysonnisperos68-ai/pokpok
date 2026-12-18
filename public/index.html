@@ -9,6 +9,7 @@
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
   <input type="file" id="chatImageInput" accept="image/*" style="display:none;">
+  <input type="file" id="chatBgFileInput" accept="image/*" style="display:none;">
   <div class="login-overlay" id="loginOverlay">
     <form class="login-card" id="loginForm">
       <div class="auth-tabs">
@@ -67,6 +68,49 @@
       </button>
     </div>
   </div>
+  <div class="login-overlay" id="privateSettingsOverlay" style="display:none; z-index:9650;" onclick="closePrivateSettings()">
+    <div class="login-card" style="max-width:410px; width:94%; max-height:88vh; overflow-y:auto;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
+        <h3 style="font-size:17px;">🎨 Private Chat Settings</h3>
+        <button type="button" class="dots-btn" onclick="closePrivateSettings()">✕</button>
+      </div>
+
+      <div>
+        <label style="font-size:12px; font-weight:700; color:var(--text-sub); display:block; margin-bottom:6px;">CHANGE THEME (BUBBLE COLOR)</label>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" onclick="selectChatThemeColor('#0084ff')" style="width:34px; height:34px; border-radius:50%; border:2px solid #fff; background:#0084ff; cursor:pointer;" title="Classic Blue"></button>
+          <button type="button" onclick="selectChatThemeColor('#e91e63')" style="width:34px; height:34px; border-radius:50%; border:2px solid #fff; background:#e91e63; cursor:pointer;" title="Romantic Pink"></button>
+          <button type="button" onclick="selectChatThemeColor('#8e24aa')" style="width:34px; height:34px; border-radius:50%; border:2px solid #fff; background:#8e24aa; cursor:pointer;" title="Royal Purple"></button>
+          <button type="button" onclick="selectChatThemeColor('#00a884')" style="width:34px; height:34px; border-radius:50%; border:2px solid #fff; background:#00a884; cursor:pointer;" title="Emerald Green"></button>
+          <button type="button" onclick="selectChatThemeColor('#ff5722')" style="width:34px; height:34px; border-radius:50%; border:2px solid #fff; background:#ff5722; cursor:pointer;" title="Sunset Orange"></button>
+          <button type="button" onclick="selectChatThemeColor('#d4af37')" style="width:34px; height:34px; border-radius:50%; border:2px solid #fff; background:#d4af37; cursor:pointer;" title="Golden Glow"></button>
+        </div>
+      </div>
+
+      <div style="margin-top:4px;">
+        <label style="font-size:12px; font-weight:700; color:var(--text-sub); display:block; margin-bottom:6px;">CHANGE BACKGROUND</label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+          <button type="button" class="chat-item" style="background:var(--bg-input); justify-content:center; font-size:12px; font-weight:600;" onclick="document.getElementById('chatBgFileInput').click()">🖼️ Upload Wallpaper</button>
+          <button type="button" class="chat-item" style="background:linear-gradient(135deg,#ff758c,#ff7eb3); color:#fff; justify-content:center; font-size:12px; font-weight:600;" onclick="selectPresetBackground('linear-gradient(135deg, rgba(255,117,140,0.35), rgba(255,126,179,0.35))')">🌸 Pink Love</button>
+          <button type="button" class="chat-item" style="background:linear-gradient(135deg,#0f2027,#203a43,#2c5364); color:#fff; justify-content:center; font-size:12px; font-weight:600;" onclick="selectPresetBackground('linear-gradient(135deg, #0f2027, #203a43, #2c5364)')">🌌 Midnight Sky</button>
+          <button type="button" class="chat-item" style="background:linear-gradient(135deg,#ff9966,#ff5e62); color:#fff; justify-content:center; font-size:12px; font-weight:600;" onclick="selectPresetBackground('linear-gradient(135deg, rgba(255,153,102,0.35), rgba(255,94,98,0.35))')">🌅 Sunset Glow</button>
+        </div>
+      </div>
+
+      <div style="margin-top:4px;">
+        <label style="font-size:12px; font-weight:700; color:var(--text-sub); display:block; margin-bottom:4px;">✨ AI EFFECT PROMPT (ANY LANGUAGE)</label>
+        <p style="font-size:11px; color:var(--text-sub); margin-bottom:6px;">Hal. "umulan ng puso", "sakura petals", "snow at night", "shooting stars", "ocean waves", "fireworks"</p>
+        <div style="display:flex; gap:6px;">
+          <input type="text" id="aiEffectPromptInput" placeholder="I-type ang gusto mong theme/effect...">
+          <button type="button" onclick="applyAiThemePrompt()" style="background:#0084ff; color:#fff; border:none; padding:0 14px; border-radius:10px; font-weight:600; cursor:pointer;">Apply</button>
+        </div>
+      </div>
+
+      <button type="button" onclick="resetPrivateRoomTheme()" style="margin-top:6px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px; border-radius:10px; font-weight:600; cursor:pointer; width:100%;">
+        🔄 Reset Theme & Background
+      </button>
+    </div>
+  </div>
   <div class="photo-viewer-overlay" id="photoViewerOverlay" style="display:none;" onclick="closePhotoViewer()">
     <div class="photo-viewer-box" onclick="event.stopPropagation()">
       <div class="photo-viewer-top">
@@ -116,6 +160,7 @@
         <button class="theme-btn" onclick="toggleDarkMode()" title="Dark Mode">🌓</button>
       </div>
     </div>
+
     <div class="chat-list">
       <div class="section-label">Group Chat</div>
       <div class="chat-item active" id="item-global" onclick="openChat('global', 'Global Messenger Room', '', '#0084ff', '')">
@@ -137,8 +182,9 @@
       </button>
     </div>
   </div>
-  <div class="conversation-panel">
-    <div class="conv-header">
+  <div class="conversation-panel" id="conversationPanel" style="position:relative;">
+    <div id="aiEffectsLayer" style="position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:2;"></div>
+    <div class="conv-header" style="position:relative; z-index:5;">
       <div class="conv-left">
         <button type="button" class="back-btn" id="toggleSidebarBtn" onclick="goBackToChats()" title="Back to Chats">←</button>
         <div class="avatar" id="headerAvatar" onclick="viewActiveChatAvatar()" style="cursor:pointer; display:none;" title="View Profile Picture"></div>
@@ -150,17 +196,18 @@
       <div class="call-header-btns" id="privateCallBtns" style="display:none;">
         <button type="button" class="call-icon-btn" onclick="startCall('audio')" title="Voice Call">📞</button>
         <button type="button" class="call-icon-btn" onclick="startCall('video')" title="Video Call">📹</button>
+        <button type="button" class="call-icon-btn" onclick="openPrivateSettings()" title="Chat Theme & Background">⚙️</button>
       </div>
     </div>
-    <div class="globe-bar-wrap" id="globeBarWrap">
+    <div class="globe-bar-wrap" id="globeBarWrap" style="position:relative; z-index:5;">
       <div class="globe-pill-bar">
         <div class="globe-status" id="globeStatusIcon" title="1 Online">🌐</div>
       </div>
     </div>
 
-    <div class="messages-area" id="messagesArea"></div>
+    <div class="messages-area" id="messagesArea" style="position:relative; z-index:4;"></div>
 
-    <form class="input-bar" id="chatForm">
+    <form class="input-bar" id="chatForm" style="position:relative; z-index:5;">
       <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 10px;">📷</button>
       <input type="text" id="messageInput" placeholder="Aa" autocomplete="off">
       <button type="submit" class="send-btn">Send</button>
@@ -173,6 +220,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=51"></script>
+  <script src="app.js?v=52"></script>
 </body>
 </html>
