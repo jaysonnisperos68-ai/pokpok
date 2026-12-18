@@ -172,13 +172,13 @@ function renderUsersList() {
       border-bottom-right-radius: 4px;
     }
     .msg-row.them .msg-bubble {
-      background: #e4e6eb;
+      background: color-mix(in srgb, var(--chat-bubble-bg, #0084ff) 22%, #e4e6eb);
       color: #050505;
       border-bottom-left-radius: 4px;
     }
     body.dark-mode .msg-row.them .msg-bubble {
-      background: #3a3b3c;
-      color: #e4e6eb;
+      background: color-mix(in srgb, var(--chat-bubble-bg, #0084ff) 32%, #2c2d2f);
+      color: #ffffff;
     }
     .emoji-picker-bar {
       display: none;
@@ -230,11 +230,20 @@ function renderUsersList() {
     }
     @keyframes aiFloatAnim {
       0% { transform: translateY(105vh) scale(0.8); opacity: 0.9; }
-      100% { transform: translateY(-10vh) scale(1.2); opacity: 0.15; }
+      100% { transform: translateY(-10vh) scale(1.25); opacity: 0.15; }
     }
     @keyframes aiTwinkleAnim {
       0%, 100% { transform: scale(0.7); opacity: 0.25; }
-      50% { transform: scale(1.3); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 1; }
+    }
+    @keyframes aiSwirlAnim {
+      0% { transform: translate(0, 0) rotate(0deg) scale(0.8); opacity: 0.3; }
+      50% { transform: translate(25px, -30px) rotate(180deg) scale(1.2); opacity: 1; }
+      100% { transform: translate(-25px, 20px) rotate(360deg) scale(0.8); opacity: 0.3; }
+    }
+    @keyframes aiPulseAnim {
+      0%, 100% { transform: scale(0.85); opacity: 0.45; }
+      50% { transform: scale(1.4); opacity: 1; }
     }
   `;
   document.head.appendChild(style);
@@ -767,97 +776,85 @@ function parseUniversalAiPrompt(rawPrompt) {
   const p = (rawPrompt || '').toLowerCase();
 
   if (/puso|heart|love|mahal|pag-ibig|amor|corazon|amour|coeur|사랑|하트|愛|ハート|pink|rosas|romantic/.test(p)) {
-    return {
-      bubbleColor: '#e91e63',
-      bgStyle: 'linear-gradient(135deg, rgba(255,105,180,0.32), rgba(233,30,99,0.28))',
-      effectType: 'float',
-      effectEmoji: '❤️'
-    };
+    return { bubbleColor: '#e91e63', bgStyle: 'linear-gradient(135deg, rgba(255,105,180,0.35), rgba(233,30,99,0.3))', effectType: 'float', effectEmoji: '❤️ 💕 💖' };
+  }
+  if (/pera|money|gold|ginto|rich|mayaman|cash|dollar|peso|oro|금|金|coin/.test(p)) {
+    return { bubbleColor: '#d4af37', bgStyle: 'linear-gradient(135deg, #1c1917, #422006, #713f12)', effectType: 'fall', effectEmoji: '💸 💰 🪙' };
   }
   if (/sakura|cherry|blossom|bulaklak|flower|flores|fleur|벚꽃|꽃|桜|花/.test(p)) {
-    return {
-      bubbleColor: '#ec407a',
-      bgStyle: 'linear-gradient(135deg, rgba(255,183,197,0.45), rgba(248,187,208,0.35))',
-      effectType: 'fall',
-      effectEmoji: '🌸'
-    };
+    return { bubbleColor: '#ec407a', bgStyle: 'linear-gradient(135deg, rgba(255,183,197,0.45), rgba(248,187,208,0.35))', effectType: 'fall', effectEmoji: '🌸 🌺 🌷' };
   }
   if (/snow|nyebe|niyebe|winter|nieve|neige|눈|겨울|雪|冬|ice|yelo/.test(p)) {
-    return {
-      bubbleColor: '#0288d1',
-      bgStyle: 'linear-gradient(135deg, #141e30, #243b55)',
-      effectType: 'fall',
-      effectEmoji: '❄️'
-    };
+    return { bubbleColor: '#0288d1', bgStyle: 'linear-gradient(135deg, #141e30, #243b55)', effectType: 'fall', effectEmoji: '❄️ ☃️ 🧊' };
   }
-  if (/ulan|rain|lluvia|pluie|비|雨|storm|bagyo/.test(p)) {
-    return {
-      bubbleColor: '#0097a7',
-      bgStyle: 'linear-gradient(135deg, #1f2937, #374151)',
-      effectType: 'fall',
-      effectEmoji: '💧'
-    };
+  if (/ulan|rain|lluvia|pluie|비|雨|storm|bagyo|kape|coffee/.test(p)) {
+    return { bubbleColor: '#0097a7', bgStyle: 'linear-gradient(135deg, #1f2937, #374151)', effectType: 'fall', effectEmoji: '💧 ☔ ☕' };
   }
   if (/star|bituin|galaxy|night|gabi|estrellas|noche|etoile|nuit|별|밤|星|夜|space|universe/.test(p)) {
-    return {
-      bubbleColor: '#7e57c2',
-      bgStyle: 'linear-gradient(135deg, #090d16, #1b1440, #2c1e5c)',
-      effectType: 'twinkle',
-      effectEmoji: '✨'
-    };
+    return { bubbleColor: '#7e57c2', bgStyle: 'linear-gradient(135deg, #090d16, #1b1440, #2c1e5c)', effectType: 'twinkle', effectEmoji: '✨ 🌟 🪐' };
   }
-  if (/firework|paputok|celebrate|party|fiesta|불꽃|花火|sparkle|gold|ginto|oro|금|金/.test(p)) {
-    return {
-      bubbleColor: '#f57c00',
-      bgStyle: 'linear-gradient(135deg, #1a120b, #3c2a21)',
-      effectType: 'twinkle',
-      effectEmoji: '🎆'
-    };
+  if (/firework|paputok|celebrate|party|fiesta|불꽃|花火|birthday|kaarawan|balloon/.test(p)) {
+    return { bubbleColor: '#f57c00', bgStyle: 'linear-gradient(135deg, #1a120b, #3c2a21)', effectType: 'twinkle', effectEmoji: '🎆 🎈 🎉' };
   }
-  if (/ocean|dagat|beach|wave|alon|mar|playa|mer|바다|海|water|tubig|blue|asul/.test(p)) {
-    return {
-      bubbleColor: '#00838f',
-      bgStyle: 'linear-gradient(135deg, rgba(0,180,219,0.35), rgba(0,131,176,0.4))',
-      effectType: 'float',
-      effectEmoji: '🫧'
-    };
+  if (/ocean|dagat|beach|wave|alon|mar|playa|mer|바다|海|water|tubig|jellyfish|mermaid/.test(p)) {
+    return { bubbleColor: '#00838f', bgStyle: 'linear-gradient(135deg, rgba(0,180,219,0.38), rgba(0,131,176,0.45))', effectType: 'float', effectEmoji: '🫧 🐚 🪼' };
   }
-  if (/firefly|alitaptap|forest|gubat|nature|kalikasan|green|berde|bosque|숲|森|leaf|dahon/.test(p)) {
-    return {
-      bubbleColor: '#2e7d32',
-      bgStyle: 'linear-gradient(135deg, #0b2416, #1b4332)',
-      effectType: 'twinkle',
-      effectEmoji: '🍃'
-    };
+  if (/butterfly|paruparo|firefly|alitaptap|forest|gubat|nature|kalikasan|green|berde|bosque|숲|森/.test(p)) {
+    return { bubbleColor: '#2e7d32', bgStyle: 'linear-gradient(135deg, #0b2416, #1b4332)', effectType: 'swirl', effectEmoji: '🦋 🍃 ✨' };
   }
-  if (/sunset|takipsilim|atardecer|coucher|노을|夕焼け|orange|sun|araw/.test(p)) {
-    return {
-      bubbleColor: '#ef6c00',
-      bgStyle: 'linear-gradient(135deg, rgba(255,153,102,0.42), rgba(255,94,98,0.42))',
-      effectType: 'float',
-      effectEmoji: '☀️'
-    };
+  if (/fire|apoy|hot|init|fuego|불|火|dragon/.test(p)) {
+    return { bubbleColor: '#d84315', bgStyle: 'linear-gradient(135deg, #2b0902, #5c1605)', effectType: 'float', effectEmoji: '🔥 ✨ 💥' };
   }
 
   return {
     bubbleColor: '#6a1b9a',
-    bgStyle: 'linear-gradient(135deg, rgba(106,27,154,0.3), rgba(0,132,255,0.28))',
+    bgStyle: 'linear-gradient(135deg, rgba(106,27,154,0.35), rgba(0,132,255,0.3))',
     effectType: 'twinkle',
-    effectEmoji: '✨'
+    effectEmoji: '✨ 💫 🌟'
   };
 }
 
-function applyAiThemePrompt() {
-  const promptText = document.getElementById('aiEffectPromptInput').value.trim();
+async function applyAiThemePrompt() {
+  const inputEl = document.getElementById('aiEffectPromptInput');
+  const promptText = inputEl.value.trim();
   if (!promptText) return;
-  const parsed = parseUniversalAiPrompt(promptText);
-  saveRoomThemeToServer({
-    bubbleColor: parsed.bubbleColor,
-    bgStyle: parsed.bgStyle,
+
+  const applyBtn = inputEl.nextElementSibling;
+  const origLabel = applyBtn ? applyBtn.textContent : 'Apply';
+  if (applyBtn) {
+    applyBtn.textContent = '✨...';
+    applyBtn.disabled = true;
+  }
+
+  let result = null;
+  try {
+    const res = await fetch('/api/ai-theme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: promptText })
+    });
+    const data = await res.json();
+    if (res.ok && !data.useLocalFallback && data.bubbleColor) {
+      result = data;
+    }
+  } catch (e) {}
+
+  if (!result) {
+    result = parseUniversalAiPrompt(promptText);
+  }
+
+  if (applyBtn) {
+    applyBtn.textContent = origLabel;
+    applyBtn.disabled = false;
+  }
+
+  await saveRoomThemeToServer({
+    bubbleColor: result.bubbleColor,
+    bgStyle: result.bgStyle,
     bgImage: '',
     aiPrompt: promptText,
-    effectType: parsed.effectType,
-    effectEmoji: parsed.effectEmoji
+    effectType: result.effectType,
+    effectEmoji: result.effectEmoji
   });
   closePrivateSettings();
 }
@@ -881,22 +878,33 @@ function applyRoomThemeToUI(theme) {
 
   if (!theme.effectType || !theme.effectEmoji) return;
 
-  const animName = theme.effectType === 'float' ? 'aiFloatAnim' : (theme.effectType === 'twinkle' ? 'aiTwinkleAnim' : 'aiFallAnim');
-  for (let i = 0; i < 18; i++) {
+  const animMap = {
+    float: 'aiFloatAnim',
+    twinkle: 'aiTwinkleAnim',
+    swirl: 'aiSwirlAnim',
+    pulse: 'aiPulseAnim',
+    fall: 'aiFallAnim'
+  };
+  const animName = animMap[theme.effectType] || 'aiFallAnim';
+  const emojiList = theme.effectEmoji.split(/\s+/).filter(Boolean);
+  if (!emojiList.length) return;
+
+  for (let i = 0; i < 24; i++) {
     const span = document.createElement('span');
-    span.textContent = theme.effectEmoji;
+    span.textContent = emojiList[i % emojiList.length];
     const left = Math.floor(Math.random() * 96);
     const top = Math.floor(Math.random() * 92);
-    const size = 14 + Math.floor(Math.random() * 14);
+    const size = 14 + Math.floor(Math.random() * 16);
     const dur = (4 + Math.random() * 5).toFixed(1);
     const delay = (Math.random() * 4).toFixed(1);
+    const isCentered = theme.effectType === 'twinkle' || theme.effectType === 'swirl' || theme.effectType === 'pulse';
 
     span.style.cssText = `
       position: absolute;
       left: ${left}%;
-      top: ${theme.effectType === 'twinkle' ? top + '%' : '-30px'};
+      top: ${isCentered ? top + '%' : '-30px'};
       font-size: ${size}px;
-      animation: ${animName} ${dur}s linear ${delay}s infinite;
+      animation: ${animName} ${dur}s ease-in-out ${delay}s infinite;
       user-select: none;
     `;
     layer.appendChild(span);
