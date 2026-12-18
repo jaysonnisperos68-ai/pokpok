@@ -245,19 +245,12 @@ app.post('/api/ai-theme', async (req, res) => {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return res.json({ useLocalFallback: true });
 
-    const sysInstruction = `You are a master visual effects & motion graphics director for a chat app. You understand ALL languages and typos (Tagalog, English, Japanese, Korean, Spanish, French, etc.).
-Given a user's prompt, design a cinematic 60fps HTML5 Canvas visual scene. Return ONLY a valid JSON object (no markdown, no backticks) with these exact keys:
-- "bubbleColor": rich hex color matching the theme (e.g. "#e91e63")
-- "bgStyle": deep, multi-stop CSS linear-gradient or radial-gradient background (e.g. "radial-gradient(circle at 20% 20%, #2b1055 0%, #0b0c2a 55%, #03040e 100%)")
-- "layers": an array of 1 to 3 particle layer objects, where each object has:
-  - "shape": one of "shooting_star", "heart", "star", "petal", "snow", "rain", "bubble", "firefly", "confetti", "money", "sparkle", "butterfly"
-  - "colors": array of 2-4 hex colors (e.g. ["#ff4d8d", "#ff99cc", "#ffffff"])
-  - "count": number between 12 and 45 (use 6-12 for "shooting_star")
-  - "speed": number between 0.5 and 4.0
-  - "size": number between 4 and 22
-  - "glow": boolean (true for luminous/magical effects)
-  - "emoji": optional single emoji if shape is "money" or "butterfly" (e.g. "💸" or "🦋"), otherwise ""
-- "auroraColors": optional array of 2 rgba colors for subtle glowing background light waves (e.g. ["rgba(233,30,99,0.18)", "rgba(103,58,183,0.15)"]) or []`;
+    const sysInstruction = `You are an expert HTML5 2D Canvas creative coder and visual effects artist who understands ALL human languages (Tagalog, English, Japanese, Korean, Spanish, French, etc.).
+Given the user's prompt, write a self-contained, smooth 60fps HTML5 Canvas animation script that visually draws and animates EVERYTHING requested in the prompt (such as exploding multi-color fireworks with rockets and gravity sparks, shooting stars with glowing trails, floating hearts, animals, weather, neon cityscapes, etc.).
+Return ONLY a valid JSON object (no markdown, no backticks) with these exact keys:
+- "bubbleColor": rich hex color matching the mood (e.g. "#e91e63")
+- "bgStyle": rich CSS background gradient string (e.g. "radial-gradient(circle at 50% 80%, #1a103c 0%, #060814 100%)")
+- "drawCode": valid JavaScript body for a function(ctx, canvas, state, tick) that calls ctx.clearRect(0, 0, canvas.width, canvas.height), initializes objects in "state" on tick === 0 (using canvas.width and canvas.height), and draws/updates all custom shapes, glowing trails, explosions, characters, weather, or particles every frame using ctx. Do NOT use external images or network calls. Keep it bug-free and visually impressive.`;
 
     const geminiUrl = 'https://googleapis.com' + apiKey;
     const response = await fetch(geminiUrl, {
@@ -277,10 +270,9 @@ Given a user's prompt, design a cinematic 60fps HTML5 Canvas visual scene. Retur
       bubbleColor: parsed.bubbleColor || '#0084ff',
       bgStyle: parsed.bgStyle || '',
       customHtml: JSON.stringify({
-        layers: Array.isArray(parsed.layers) ? parsed.layers : [],
-        auroraColors: Array.isArray(parsed.auroraColors) ? parsed.auroraColors : []
+        drawCode: parsed.drawCode || ''
       }),
-      effectType: 'canvas',
+      effectType: 'ai_code',
       effectEmoji: ''
     });
   } catch (err) {

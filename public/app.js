@@ -759,17 +759,21 @@ function parseUniversalAiPrompt(rawPrompt) {
   let bgStyle = 'radial-gradient(circle at 30% 20%, #1e1446 0%, #090b1a 60%, #03040b 100%)';
   let auroraColors = ['rgba(124, 58, 237, 0.16)', 'rgba(236, 72, 153, 0.14)'];
 
+  if (/firework|paputok|pyro|kwitis|불꽃|花火|celebrat|new\s*year/.test(p)) {
+    bubbleColor = '#f59e0b';
+    bgStyle = 'radial-gradient(circle at 50% 85%, #1e1b4b 0%, #090d16 60%, #02040a 100%)';
+    layers.push({ shape: 'fireworks', colors: ['#ff3b30', '#ffcc00', '#34c759', '#00c7be', '#af52de', '#ff2d55'], count: 6, speed: 1.5, size: 4, glow: true });
+  }
   if (/shooting\s*st(ar|air)|bulalakaw|meteor|comet/.test(p)) {
     layers.push({ shape: 'shooting_star', colors: ['#ffffff', '#a5f3fc', '#f472b6'], count: 9, speed: 3.2, size: 4, glow: true });
     layers.push({ shape: 'star', colors: ['#ffffff', '#fde68a', '#c4b5fd'], count: 40, speed: 0.4, size: 3, glow: true });
   } else if (/star|bituin|galaxy|night|gabi|별|星/.test(p)) {
     layers.push({ shape: 'star', colors: ['#ffffff', '#fde68a', '#93c5fd'], count: 55, speed: 0.5, size: 3.5, glow: true });
   }
-
   if (/puso|heart|love|mahal|pag-ibig|amor|사랑|하트|愛|ハート|pink|romantic/.test(p)) {
     bubbleColor = '#e91e63';
     layers.push({ shape: 'heart', colors: ['#ff4d8d', '#ff85a2', '#f43f5e'], count: 24, speed: 1.1, size: 13, glow: true });
-    if (!/shooting|night|gabi|galaxy/.test(p)) {
+    if (!/shooting|night|gabi|galaxy|firework/.test(p)) {
       bgStyle = 'radial-gradient(circle at 50% 30%, #4a102c 0%, #1d0915 65%, #0d0409 100%)';
       auroraColors = ['rgba(244, 63, 94, 0.22)', 'rgba(236, 72, 153, 0.16)'];
     }
@@ -859,7 +863,7 @@ async function applyAiThemePrompt() {
     bgImage: '',
     customHtml: result.customHtml || '',
     aiPrompt: promptText,
-    effectType: result.effectType || 'canvas',
+    effectType: result.effectType || 'ai_code',
     effectEmoji: result.effectEmoji || ''
   });
   closePrivateSettings();
@@ -874,6 +878,44 @@ function drawHeartPath(ctx, x, y, size) {
   ctx.bezierCurveTo(x, y + (size + topCurveHeight) / 1.4, x + size / 2, y + (size + topCurveHeight) / 2, x + size / 2, y + topCurveHeight);
   ctx.bezierCurveTo(x + size / 2, y, x, y, x, y + topCurveHeight);
   ctx.closePath();
+}
+
+function startAiGeneratedCanvas(layerEl, drawCode) {
+  if (aiCanvasAnimId) {
+    cancelAnimationFrame(aiCanvasAnimId);
+    aiCanvasAnimId = null;
+  }
+  layerEl.innerHTML = '';
+
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'width:100%; height:100%; display:block; pointer-events:none;';
+  layerEl.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+
+  const resize = () => {
+    canvas.width = layerEl.clientWidth || window.innerWidth;
+    canvas.height = layerEl.clientHeight || window.innerHeight;
+  };
+  resize();
+
+  const renderFn = new Function('ctx', 'canvas', 'state', 'tick', drawCode);
+  const state = {};
+  let tick = 0;
+
+  function loop() {
+    if (!document.body.contains(canvas)) return;
+    if (canvas.width !== layerEl.clientWidth || canvas.height !== layerEl.clientHeight) resize();
+    try {
+      renderFn(ctx, canvas, state, tick);
+    } catch (err) {
+      console.error('AI Canvas runtime error:', err.message);
+      cancelAnimationFrame(aiCanvasAnimId);
+      return;
+    }
+    tick++;
+    aiCanvasAnimId = requestAnimationFrame(loop);
+  }
+  loop();
 }
 
 function startCanvasScene(layerEl, sceneConfig) {
@@ -895,9 +937,19 @@ function startCanvasScene(layerEl, sceneConfig) {
   resize();
 
   const particles = [];
+  const rockets = [];
+  const sparks = [];
+  let hasFireworks = false;
+  let fwPalette = ['#ff3b30', '#ffcc00', '#34c759', '#38bdf8', '#e879f9', '#fb7185'];
+
   (sceneConfig.layers || []).forEach((layer) => {
-    const count = Math.min(65, Math.max(5, layer.count || 20));
     const colors = Array.isArray(layer.colors) && layer.colors.length ? layer.colors : ['#ffffff', '#ff69b4'];
+    if (layer.shape === 'fireworks') {
+      hasFireworks = true;
+      fwPalette = colors;
+      return;
+    }
+    const count = Math.min(65, Math.max(5, layer.count || 20));
     for (let i = 0; i < count; i++) {
       particles.push({
         shape: layer.shape || 'sparkle',
@@ -914,7 +966,44 @@ function startCanvasScene(layerEl, sceneConfig) {
     }
   });
 
+  function spawnRocket() {
+    const c1 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
+    const c2 = fwPalette[Math.floor(Math.random() * fwPalette.length)];
+    rockets.push({
+      x: canvas.width * (0.15 + Math.random() * 0.7),
+      y: canvas.height + 10,
+      targetY: canvas.height * (0.15 + Math.random() * 0.4),
+      vy: -(6 + Math.random() * 3.5),
+      vx: (Math.random() - 0.5) * 1.6,
+      colors: [c1, c2, '#ffffff']
+    });
+  }
+
+  function explodeFirework(x, y, colors) {
+    const sparkCount = 46 + Math.floor(Math.random() * 24);
+    for (let i = 0; i < sparkCount; i++) {
+      const angle = (Math.PI * 2 * i) / sparkCount + (Math.random() - 0.5) * 0.15;
+      const vel = 1.8 + Math.random() * 4.2;
+      sparks.push({
+        x,
+        y,
+        vx: Math.cos(angle) * vel,
+        vy: Math.sin(angle) * vel,
+        color: colors[i % colors.length],
+        alpha: 1,
+        decay: 0.014 + Math.random() * 0.012,
+        size: 2.2 + Math.random() * 2
+      });
+    }
+  }
+
+  if (hasFireworks) {
+    spawnRocket();
+    setTimeout(spawnRocket, 450);
+  }
+
   let tick = 0;
+  let fwTimer = 0;
   function animate() {
     if (!document.body.contains(canvas)) return;
     if (canvas.width !== layerEl.clientWidth || canvas.height !== layerEl.clientHeight) resize();
@@ -929,6 +1018,56 @@ function startCanvasScene(layerEl, sceneConfig) {
       grad.addColorStop(1, 'transparent');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    if (hasFireworks) {
+      fwTimer++;
+      if (fwTimer % 52 === 0 && rockets.length < 5) spawnRocket();
+
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.x += r.vx;
+        r.y += r.vy;
+        r.vy *= 0.985;
+
+        ctx.save();
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = r.colors[0];
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        if (r.y <= r.targetY || r.vy > -1.5) {
+          explodeFirework(r.x, r.y, r.colors);
+          rockets.splice(i, 1);
+        }
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.vy += 0.055;
+        s.vx *= 0.97;
+        s.alpha -= s.decay;
+
+        if (s.alpha <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, s.alpha);
+        ctx.shadowBlur = 14;
+        ctx.shadowColor = s.color;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     particles.forEach((p) => {
@@ -1050,6 +1189,10 @@ function applyRoomThemeToUI(theme) {
   if (theme.customHtml) {
     try {
       const parsedScene = JSON.parse(theme.customHtml);
+      if (parsedScene && parsedScene.drawCode) {
+        startAiGeneratedCanvas(layer, parsedScene.drawCode);
+        return;
+      }
       if (parsedScene && Array.isArray(parsedScene.layers)) {
         startCanvasScene(layer, parsedScene);
         return;
