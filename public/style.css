@@ -507,36 +507,185 @@ body {
 .call-ctrl-btn.hangup {
   background: #e41e3f;
 }
-@media (max-width: 1024px) {
+@media (max-width: 1024px) and (min-width: 769px) {
+  .chats-panel {
+    width: 230px;
+    min-width: 210px;
+  }
   .info-panel {
-    display: none;
+    width: 170px;
+    padding: 16px 10px;
   }
 }
 
 @media (max-width: 768px) {
   .chats-panel {
-    width: 100%;
-    max-width: 100%;
-    min-width: 100%;
-    border-right: none;
+    width: 108px;
+    min-width: 108px;
+    max-width: 108px;
+    display: flex !important;
+  }
+
+  .chats-header {
+    padding: 8px 6px;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .chats-header h2 {
+    font-size: 14px;
+  }
+
+  .my-avatar-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 11px;
+  }
+
+  .user-tag {
+    font-size: 9px;
+    padding: 2px 6px;
+  }
+
+  .theme-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+
+  .chat-list {
+    padding: 6px 4px;
+  }
+
+  .section-label {
+    font-size: 8px;
+    margin: 4px 2px;
+  }
+
+  .chat-item {
+    padding: 6px 4px;
+    gap: 6px;
+    border-radius: 8px;
+  }
+
+  .chat-item .avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .chat-meta h4 {
+    font-size: 11px;
+  }
+
+  .chat-meta p {
+    font-size: 9px;
+  }
+
+  .sidebar-footer {
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .sidebar-footer button {
+    padding: 7px 4px !important;
+    font-size: 11px !important;
+    gap: 4px !important;
   }
 
   .conversation-panel {
-    display: none;
-    width: 100%;
-  }
-
-  body.mobile-chat-open .chats-panel {
-    display: none;
-  }
-
-  body.mobile-chat-open .conversation-panel {
-    display: flex;
+    display: flex !important;
+    flex: 1;
+    min-width: 0;
   }
 
   .back-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: none !important;
+  }
+
+  .conv-header {
+    padding: 8px 6px;
+  }
+
+  .conv-left {
+    gap: 6px;
+  }
+
+  .conv-left .avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .conv-left h3 {
+    font-size: 12px;
+  }
+
+  .conv-left span {
+    font-size: 9px;
+  }
+
+  .call-header-btns {
+    gap: 4px;
+  }
+
+  .call-icon-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 13px;
+  }
+
+  .messages-area {
+    padding: 8px 6px;
+  }
+
+  .msg-bubble {
+    font-size: 12px !important;
+    padding: 7px 10px !important;
+    max-width: 155px !important;
+  }
+
+  .input-bar {
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    gap: 4px;
+  }
+
+  .input-bar .call-icon-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 14px !important;
+    padding: 2px !important;
+  }
+
+  .input-bar input {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  .send-btn {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .info-panel {
+    display: flex !important;
+    width: 72px;
+    min-width: 72px;
+    padding: 12px 4px;
+  }
+
+  .info-panel .avatar {
+    width: 38px;
+    height: 38px;
+    font-size: 15px;
+    margin-bottom: 6px;
+  }
+
+  .info-panel h3 {
+    font-size: 11px;
+    word-break: break-word;
+  }
+
+  .info-panel p {
+    font-size: 9px !important;
   }
 }
