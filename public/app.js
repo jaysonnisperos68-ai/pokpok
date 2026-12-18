@@ -425,58 +425,78 @@ function formatTextWithLinks(escapedText) {
   });
 }
 
-function getEmbedPlayerHtml(rawText) {
-  const urlMatch = (rawText || '').match(/(https?:\/\/[^\s]+)/i);
-  if (!urlMatch) return '';
-  const url = urlMatch[1];
-
-  const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-  if (ytMatch) {
-    const videoId = ytMatch[1];
-    return `
-      <div onclick="event.stopPropagation()" style="margin-top:8px; border-radius:12px; overflow:hidden; background:#000; width:245px; max-width:100%;">
-        <iframe width="100%" height="150" src="https://youtube.com{videoId}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen style="display:block;"></iframe>
-      </div>
-    `;
-  }
-
-  if (/facebook\.com\/.*(?:videos|watch|reel|share\/v|share\/r)|fb\.watch\//i.test(url)) {
-    const encodedUrl = encodeURIComponent(url);
-    return `
-      <div onclick="event.stopPropagation()" style="margin-top:8px; border-radius:12px; overflow:hidden; background:#000; width:245px; max-width:100%;">
-        <iframe src="https://facebook.com{encodedUrl}&show_text=false&width=245" width="245" height="160" style="border:none; overflow:hidden; display:block;" scrolling="no" frameborder="0" allowfullscreen="true" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"></iframe>
-      </div>
-    `;
-  }
-
-  return '';
+function startInlineYtEmbed(containerId, videoId) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  const embedSrc = 'https://youtube-nocookie.com' + videoId + '?autoplay=1&rel=0';
+  box.innerHTML = `<iframe width="100%" height="155" src="${embedSrc}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen style="display:block;"></iframe>`;
 }
 
-async function hydrateGenericLinkCard(cardId, url) {
+async function hydrateLinkPreviewCard(cardId, url) {
   const cardEl = document.getElementById(cardId);
   if (!cardEl) return;
+
+  const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  const videoId = ytMatch ? ytMatch[1] : null;
+  const fallbackYtThumb = videoId ? ('https://ytimg.com' + videoId + '/hqdefault.jpg') : '';
+
+  if (videoId) {
+    const boxId = `yt-box-${videoId}-${Math.floor(Math.random() * 10000)}`;
+    cardEl.innerHTML = `
+      <div onclick="event.stopPropagation()" style="margin-top:8px; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.28); width:250px; max-width:100%; border:1px solid rgba(255,255,255,0.18);">
+        <div id="${boxId}" onclick="startInlineYtEmbed('${boxId}', '${videoId}')" style="position:relative; cursor:pointer; width:100%; height:142px; background:#000;">
+          <img id="img-${cardId}" src="${fallbackYtThumb}" style="width:100%; height:100%; object-fit:cover; display:block;">
+          <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.22);">
+            <div style="width:48px; height:34px; border-radius:9px; background:#ff0000; color:#fff; display:flex; align-items:center; justify-content:center; font-size:17px; box-shadow:0 4px 12px rgba(0,0,0,0.5);">▶</div>
+          </div>
+        </div>
+        <a href="${url}" target="_blank" rel="noopener noreferrer" style="display:block; padding:8px 10px; text-decoration:none; color:inherit;">
+          <div style="font-size:10px; opacity:0.8; font-weight:700; letter-spacing:0.3px;">YOUTUBE</div>
+          <div id="title-${cardId}" style="font-size:12.5px; font-weight:700; line-height:1.28; margin-top:2px;">Loading video info...</div>
+          <div id="desc-${cardId}" style="font-size:11px; opacity:0.82; margin-top:2px;"></div>
+        </a>
+      </div>
+    `;
+  }
+
   try {
     const res = await fetch(`/api/link-preview?url=${encodeURIComponent(url)}`);
     const data = await res.json();
+
+    if (videoId) {
+      const titleEl = document.getElementById(`title-${cardId}`);
+      const descEl = document.getElementById(`desc-${cardId}`);
+      const imgEl = document.getElementById(`img-${cardId}`);
+      if (titleEl) titleEl.textContent = data.title || 'YouTube Video';
+      if (descEl && data.description) descEl.textContent = data.description;
+      if (imgEl && data.image) imgEl.src = data.image;
+      return;
+    }
+
     if (!data.title && !data.image) return;
 
     const safeTitle = (data.title || data.siteName || url).replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const safeDesc = (data.description || '').slice(0, 90).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeDesc = (data.description || '').slice(0, 95).replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const imgHtml = data.image
-      ? `<img src="${data.image}" style="width:100%; max-height:130px; object-fit:cover; display:block;" onerror="this.style.display='none'">`
+      ? `<img src="${data.image}" style="width:100%; max-height:140px; object-fit:cover; display:block;" onerror="this.style.display='none'">`
       : '';
 
     cardEl.innerHTML = `
-      <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:block; margin-top:8px; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.18); text-decoration:none; color:inherit; border:1px solid rgba(255,255,255,0.15);">
+      <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:block; margin-top:8px; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.22); text-decoration:none; color:inherit; border:1px solid rgba(255,255,255,0.16); width:250px; max-width:100%;">
         ${imgHtml}
         <div style="padding:8px 10px;">
-          <div style="font-size:10px; opacity:0.75; text-transform:uppercase;">${data.siteName || ''}</div>
+          <div style="font-size:10px; opacity:0.78; text-transform:uppercase; font-weight:700;">${data.siteName || ''}</div>
           <div style="font-size:12.5px; font-weight:700; line-height:1.25; margin-top:2px;">${safeTitle}</div>
           ${safeDesc ? `<div style="font-size:11px; opacity:0.85; margin-top:3px; line-height:1.25;">${safeDesc}...</div>` : ''}
         </div>
       </a>
     `;
-  } catch (e) {}
+  } catch (e) {
+    if (videoId) {
+      const titleEl = document.getElementById(`title-${cardId}`);
+      if (titleEl) titleEl.textContent = 'YouTube Video';
+    }
+  }
 }
 
 function appendMessageToUI(msg) {
@@ -506,8 +526,7 @@ function appendMessageToUI(msg) {
 
   const safeText = (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const linkedTextHtml = formatTextWithLinks(safeText);
-  const embedPlayerHtml = getEmbedPlayerHtml(msg.text || '');
-  const firstUrlMatch = !embedPlayerHtml ? (msg.text || '').match(/(https?:\/\/[^\s]+)/i) : null;
+  const firstUrlMatch = (msg.text || '').match(/(https?:\/\/[^\s]+)/i);
   const linkCardId = firstUrlMatch ? `link-card-${msgId}` : '';
   const linkCardSlot = linkCardId ? `<div id="${linkCardId}"></div>` : '';
 
@@ -551,7 +570,7 @@ function appendMessageToUI(msg) {
         ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
         oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}', this);"
-        style="cursor:pointer;">${imageHtml}${linkedTextHtml}${embedPlayerHtml}${linkCardSlot}</div>
+        style="cursor:pointer;">${imageHtml}${linkedTextHtml}${linkCardSlot}</div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         ${threeDotsBlock}
@@ -566,7 +585,7 @@ function appendMessageToUI(msg) {
   area.scrollTop = area.scrollHeight;
 
   if (linkCardId && firstUrlMatch) {
-    hydrateGenericLinkCard(linkCardId, firstUrlMatch[1]);
+    hydrateLinkPreviewCard(linkCardId, firstUrlMatch[1]);
   }
 }
 

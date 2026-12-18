@@ -292,12 +292,39 @@ app.get('/api/link-preview', async (req, res) => {
       return res.status(400).json({ error: 'Invalid URL' });
     }
 
+    const ytMatch = targetUrl.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    if (ytMatch) {
+      const videoId = ytMatch[1];
+      const fallbackThumb = 'https://ytimg.com' + videoId + '/hqdefault.jpg';
+      try {
+        const oembedUrl = 'https://youtube.com' + encodeURIComponent(targetUrl) + '&format=json';
+        const oembedRes = await fetch(oembedUrl);
+        if (oembedRes.ok) {
+          const ytData = await oembedRes.json();
+          return res.json({
+            url: targetUrl,
+            title: ytData.title || 'YouTube Video',
+            description: ytData.author_name ? `Channel: ${ytData.author_name}` : '',
+            image: ytData.thumbnail_url || fallbackThumb,
+            siteName: 'YouTube'
+          });
+        }
+      } catch (e) {}
+      return res.json({
+        url: targetUrl,
+        title: 'YouTube Video',
+        description: '',
+        image: fallbackThumb,
+        siteName: 'YouTube'
+      });
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
     const response = await fetch(targetUrl, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; MessengerPreviewBot/1.0)',
+        'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://google.com)',
         'Accept-Language': 'en-US,en;q=0.9'
       }
     });
