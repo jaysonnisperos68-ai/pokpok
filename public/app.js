@@ -6,6 +6,7 @@ let allUsers = [];
 let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
 let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '' };
+let aiCanvasAnimId = null;
 let authMode = 'login';
 let forwardMessageText = '';
 var typingTimeout = null;
@@ -223,33 +224,6 @@ function renderUsersList() {
       background: #3a3b3c;
       border-color: #4e4f50;
       color: #fff;
-    }
-    @keyframes aiFallAnim {
-      0% { transform: translateY(-10vh) rotate(0deg); opacity: 0.95; }
-      100% { transform: translateY(110vh) rotate(360deg); opacity: 0.2; }
-    }
-    @keyframes aiFloatAnim {
-      0% { transform: translateY(105vh) scale(0.8); opacity: 0.9; }
-      100% { transform: translateY(-10vh) scale(1.25); opacity: 0.15; }
-    }
-    @keyframes aiTwinkleAnim {
-      0%, 100% { transform: scale(0.7); opacity: 0.25; }
-      50% { transform: scale(1.35); opacity: 1; }
-    }
-    @keyframes aiSwirlAnim {
-      0% { transform: translate(0, 0) rotate(0deg) scale(0.8); opacity: 0.3; }
-      50% { transform: translate(25px, -30px) rotate(180deg) scale(1.2); opacity: 1; }
-      100% { transform: translate(-25px, 20px) rotate(360deg) scale(0.8); opacity: 0.3; }
-    }
-    @keyframes aiPulseAnim {
-      0%, 100% { transform: scale(0.85); opacity: 0.45; }
-      50% { transform: scale(1.4); opacity: 1; }
-    }
-    @keyframes aiShootAnim {
-      0% { transform: translate(20vw, -15vh) rotate(-35deg) scale(0.9); opacity: 0; }
-      15% { opacity: 1; }
-      85% { opacity: 1; }
-      100% { transform: translate(-65vw, 110vh) rotate(-35deg) scale(1.25); opacity: 0; }
     }
   `;
   document.head.appendChild(style);
@@ -780,65 +754,68 @@ document.getElementById('chatBgFileInput')?.addEventListener('change', (e) => {
 
 function parseUniversalAiPrompt(rawPrompt) {
   const p = (rawPrompt || '').toLowerCase();
-  const matchedEmojis = [];
+  const layers = [];
   let bubbleColor = '#6a1b9a';
-  let bgStyle = 'linear-gradient(135deg, #0b1021, #1b1440, #2c1e5c)';
+  let bgStyle = 'radial-gradient(circle at 30% 20%, #1e1446 0%, #090b1a 60%, #03040b 100%)';
+  let auroraColors = ['rgba(124, 58, 237, 0.16)', 'rgba(236, 72, 153, 0.14)'];
 
   if (/shooting\s*st(ar|air)|bulalakaw|meteor|comet/.test(p)) {
-    matchedEmojis.push('🌠', '☄️');
-    bgStyle = 'linear-gradient(135deg, #070b19, #151b3b, #281b4b)';
-  } else if (/star|bituin|galaxy|night|gabi|estrellas|별|星/.test(p)) {
-    matchedEmojis.push('✨', '🌟');
-    bgStyle = 'linear-gradient(135deg, #090d16, #1b1440, #2c1e5c)';
+    layers.push({ shape: 'shooting_star', colors: ['#ffffff', '#a5f3fc', '#f472b6'], count: 9, speed: 3.2, size: 4, glow: true });
+    layers.push({ shape: 'star', colors: ['#ffffff', '#fde68a', '#c4b5fd'], count: 40, speed: 0.4, size: 3, glow: true });
+  } else if (/star|bituin|galaxy|night|gabi|별|星/.test(p)) {
+    layers.push({ shape: 'star', colors: ['#ffffff', '#fde68a', '#93c5fd'], count: 55, speed: 0.5, size: 3.5, glow: true });
   }
 
   if (/puso|heart|love|mahal|pag-ibig|amor|사랑|하트|愛|ハート|pink|romantic/.test(p)) {
-    matchedEmojis.push('❤️', '💕');
     bubbleColor = '#e91e63';
+    layers.push({ shape: 'heart', colors: ['#ff4d8d', '#ff85a2', '#f43f5e'], count: 24, speed: 1.1, size: 13, glow: true });
     if (!/shooting|night|gabi|galaxy/.test(p)) {
-      bgStyle = 'linear-gradient(135deg, rgba(255,105,180,0.35), rgba(233,30,99,0.3))';
+      bgStyle = 'radial-gradient(circle at 50% 30%, #4a102c 0%, #1d0915 65%, #0d0409 100%)';
+      auroraColors = ['rgba(244, 63, 94, 0.22)', 'rgba(236, 72, 153, 0.16)'];
     }
   }
-  if (/pera|money|gold|ginto|rich|cash|dollar|peso|금|金|coin/.test(p)) {
-    matchedEmojis.push('💸', '🪙');
-    bubbleColor = '#d4af37';
-  }
   if (/sakura|cherry|blossom|bulaklak|flower|벚꽃|桜/.test(p)) {
-    matchedEmojis.push('🌸', '🌺');
     bubbleColor = '#ec407a';
+    bgStyle = 'linear-gradient(135deg, #2d132c 0%, #511845 50%, #1a0b19 100%)';
+    layers.push({ shape: 'petal', colors: ['#ffb7c5', '#ff8da1', '#ffe4e8'], count: 32, speed: 1.2, size: 10, glow: true });
   }
   if (/snow|nyebe|niyebe|winter|눈|雪/.test(p)) {
-    matchedEmojis.push('❄️', '☃️');
     bubbleColor = '#0288d1';
+    bgStyle = 'linear-gradient(180deg, #0f172a 0%, #1e293b 60%, #0f172a 100%)';
+    layers.push({ shape: 'snow', colors: ['#ffffff', '#e0f2fe', '#bae6fd'], count: 45, speed: 1.1, size: 6, glow: true });
   }
-  if (/ulan|rain|비|雨|kape|coffee/.test(p)) {
-    matchedEmojis.push('💧', '☔');
+  if (/ulan|rain|비|雨|storm/.test(p)) {
     bubbleColor = '#0097a7';
-  }
-  if (/firework|paputok|party|불꽃|花火|birthday|balloon/.test(p)) {
-    matchedEmojis.push('🎆', '🎈');
-    bubbleColor = '#f57c00';
+    bgStyle = 'linear-gradient(180deg, #090d16 0%, #162238 100%)';
+    layers.push({ shape: 'rain', colors: ['#38bdf8', '#7dd3fc', '#bae6fd'], count: 60, speed: 4.0, size: 14, glow: false });
   }
   if (/ocean|dagat|beach|wave|바다|海|jellyfish|mermaid/.test(p)) {
-    matchedEmojis.push('🫧', '🪼');
     bubbleColor = '#00838f';
+    bgStyle = 'radial-gradient(circle at 50% 0%, #0e7490 0%, #083344 55%, #020617 100%)';
+    layers.push({ shape: 'bubble', colors: ['#67e8f9', '#22d3ee', '#ffffff'], count: 30, speed: 1.0, size: 11, glow: true });
   }
-  if (/butterfly|paruparo|firefly|alitaptap|forest|gubat|leaf|dahon/.test(p)) {
-    matchedEmojis.push('🦋', '🍃');
+  if (/firefly|alitaptap|forest|gubat|nature|green|berde/.test(p)) {
     bubbleColor = '#2e7d32';
+    bgStyle = 'radial-gradient(circle at 50% 80%, #14532d 0%, #052e16 55%, #020617 100%)';
+    layers.push({ shape: 'firefly', colors: ['#bef264', '#fde047', '#86efac'], count: 35, speed: 0.8, size: 6, glow: true });
   }
-  if (/fire|apoy|hot|불|火/.test(p)) {
-    matchedEmojis.push('🔥', '✨');
-    bubbleColor = '#d84315';
+  if (/pera|money|gold|ginto|rich|cash/.test(p)) {
+    bubbleColor = '#d4af37';
+    bgStyle = 'radial-gradient(circle at 50% 20%, #422006 0%, #1c1917 65%, #09090b 100%)';
+    layers.push({ shape: 'money', colors: ['#fde047', '#facc15'], count: 22, speed: 1.6, size: 18, glow: true, emoji: '💸' });
+    layers.push({ shape: 'sparkle', colors: ['#fef08a', '#ffffff'], count: 30, speed: 0.7, size: 4, glow: true });
   }
 
-  if (!matchedEmojis.length) matchedEmojis.push('✨', '💫', '🌟');
+  if (!layers.length) {
+    layers.push({ shape: 'sparkle', colors: ['#f472b6', '#60a5fa', '#fde047', '#ffffff'], count: 42, speed: 0.9, size: 6, glow: true });
+  }
+
   return {
     bubbleColor,
     bgStyle,
-    customHtml: '',
-    effectType: 'mixed',
-    effectEmoji: [...new Set(matchedEmojis)].join(' ')
+    customHtml: JSON.stringify({ layers, auroraColors }),
+    effectType: 'canvas',
+    effectEmoji: ''
   };
 }
 
@@ -882,10 +859,170 @@ async function applyAiThemePrompt() {
     bgImage: '',
     customHtml: result.customHtml || '',
     aiPrompt: promptText,
-    effectType: result.effectType || 'custom',
+    effectType: result.effectType || 'canvas',
     effectEmoji: result.effectEmoji || ''
   });
   closePrivateSettings();
+}
+
+function drawHeartPath(ctx, x, y, size) {
+  ctx.beginPath();
+  const topCurveHeight = size * 0.3;
+  ctx.moveTo(x, y + topCurveHeight);
+  ctx.bezierCurveTo(x, y, x - size / 2, y, x - size / 2, y + topCurveHeight);
+  ctx.bezierCurveTo(x - size / 2, y + (size + topCurveHeight) / 2, x, y + (size + topCurveHeight) / 1.4, x, y + size);
+  ctx.bezierCurveTo(x, y + (size + topCurveHeight) / 1.4, x + size / 2, y + (size + topCurveHeight) / 2, x + size / 2, y + topCurveHeight);
+  ctx.bezierCurveTo(x + size / 2, y, x, y, x, y + topCurveHeight);
+  ctx.closePath();
+}
+
+function startCanvasScene(layerEl, sceneConfig) {
+  if (aiCanvasAnimId) {
+    cancelAnimationFrame(aiCanvasAnimId);
+    aiCanvasAnimId = null;
+  }
+  layerEl.innerHTML = '';
+
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'width:100%; height:100%; display:block; pointer-events:none;';
+  layerEl.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+
+  const resize = () => {
+    canvas.width = layerEl.clientWidth || window.innerWidth;
+    canvas.height = layerEl.clientHeight || window.innerHeight;
+  };
+  resize();
+
+  const particles = [];
+  (sceneConfig.layers || []).forEach((layer) => {
+    const count = Math.min(65, Math.max(5, layer.count || 20));
+    const colors = Array.isArray(layer.colors) && layer.colors.length ? layer.colors : ['#ffffff', '#ff69b4'];
+    for (let i = 0; i < count; i++) {
+      particles.push({
+        shape: layer.shape || 'sparkle',
+        color: colors[i % colors.length],
+        speed: (layer.speed || 1) * (0.65 + Math.random() * 0.7),
+        size: (layer.size || 8) * (0.7 + Math.random() * 0.6),
+        glow: layer.glow !== false,
+        emoji: layer.emoji || '',
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        phase: Math.random() * Math.PI * 2,
+        tailLen: 60 + Math.random() * 80
+      });
+    }
+  });
+
+  let tick = 0;
+  function animate() {
+    if (!document.body.contains(canvas)) return;
+    if (canvas.width !== layerEl.clientWidth || canvas.height !== layerEl.clientHeight) resize();
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    tick += 0.02;
+
+    if (Array.isArray(sceneConfig.auroraColors) && sceneConfig.auroraColors.length >= 2) {
+      const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      grad.addColorStop(0, sceneConfig.auroraColors[0]);
+      grad.addColorStop(0.5 + 0.2 * Math.sin(tick), sceneConfig.auroraColors[1]);
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    particles.forEach((p) => {
+      ctx.save();
+      if (p.glow) {
+        ctx.shadowBlur = 14;
+        ctx.shadowColor = p.color;
+      }
+
+      if (p.shape === 'shooting_star') {
+        p.x -= p.speed * 2.4;
+        p.y += p.speed * 1.5;
+        if (p.x < -120 || p.y > canvas.height + 120) {
+          p.x = canvas.width + Math.random() * 200;
+          p.y = -40 + Math.random() * (canvas.height * 0.45);
+        }
+        const tailGrad = ctx.createLinearGradient(p.x, p.y, p.x + p.tailLen, p.y - p.tailLen * 0.62);
+        tailGrad.addColorStop(0, '#ffffff');
+        tailGrad.addColorStop(0.3, p.color);
+        tailGrad.addColorStop(1, 'transparent');
+        ctx.strokeStyle = tailGrad;
+        ctx.lineWidth = p.size * 0.7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + p.tailLen, p.y - p.tailLen * 0.62);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'heart') {
+        p.y -= p.speed * 0.85;
+        p.x += Math.sin(tick + p.phase) * 0.6;
+        if (p.y < -30) { p.y = canvas.height + 20; p.x = Math.random() * canvas.width; }
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = p.color;
+        drawHeartPath(ctx, p.x, p.y, p.size);
+        ctx.fill();
+      } else if (p.shape === 'petal' || p.shape === 'confetti') {
+        p.y += p.speed * 0.9;
+        p.x += Math.sin(tick * 1.3 + p.phase) * 1.1;
+        if (p.y > canvas.height + 20) { p.y = -20; p.x = Math.random() * canvas.width; }
+        ctx.translate(p.x, p.y);
+        ctx.rotate(tick + p.phase);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 0.6, p.size * 0.35, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'rain') {
+        p.y += p.speed * 3.2;
+        p.x -= p.speed * 0.4;
+        if (p.y > canvas.height + 20) { p.y = -20; p.x = Math.random() * canvas.width; }
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - 3, p.y + p.size);
+        ctx.stroke();
+      } else if (p.shape === 'bubble') {
+        p.y -= p.speed * 0.8;
+        p.x += Math.sin(tick + p.phase) * 0.5;
+        if (p.y < -30) { p.y = canvas.height + 20; p.x = Math.random() * canvas.width; }
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 0.6, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.shape === 'money' || p.shape === 'butterfly') {
+        p.y += p.shape === 'money' ? p.speed : Math.sin(tick + p.phase) * 0.9;
+        p.x += Math.cos(tick + p.phase) * 1.1;
+        if (p.y > canvas.height + 30) { p.y = -25; p.x = Math.random() * canvas.width; }
+        if (p.x > canvas.width + 30) p.x = -20;
+        ctx.font = `${Math.round(p.size)}px sans-serif`;
+        ctx.fillText(p.emoji || (p.shape === 'money' ? '💸' : '🦋'), p.x, p.y);
+      } else {
+        p.y += p.shape === 'snow' ? p.speed * 0.8 : Math.sin(tick + p.phase) * 0.25;
+        p.x += Math.cos(tick + p.phase) * 0.25;
+        if (p.y > canvas.height + 20) { p.y = -15; p.x = Math.random() * canvas.width; }
+        const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(tick * 1.6 + p.phase));
+        ctx.globalAlpha = p.shape === 'snow' ? 0.85 : twinkle;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+
+    aiCanvasAnimId = requestAnimationFrame(animate);
+  }
+  animate();
 }
 
 function applyRoomThemeToUI(theme) {
@@ -903,47 +1040,24 @@ function applyRoomThemeToUI(theme) {
 
   const layer = document.getElementById('aiEffectsLayer');
   if (!layer) return;
+
+  if (aiCanvasAnimId) {
+    cancelAnimationFrame(aiCanvasAnimId);
+    aiCanvasAnimId = null;
+  }
   layer.innerHTML = '';
 
   if (theme.customHtml) {
-    layer.innerHTML = theme.customHtml;
-    return;
-  }
-
-  if (!theme.effectType || !theme.effectEmoji) return;
-
-  const emojiList = theme.effectEmoji.split(/\s+/).filter(Boolean);
-  if (!emojiList.length) return;
-
-  const getAnimForEmoji = (em) => {
-    if (/🌠|☄️/.test(em)) return 'aiShootAnim';
-    if (/❤️|💕|💖|💗|🫧|🎈|🔥|☀️/.test(em)) return 'aiFloatAnim';
-    if (/✨|🌟|💫|🎆|⭐/.test(em)) return 'aiTwinkleAnim';
-    if (/🦋|🍃/.test(em)) return 'aiSwirlAnim';
-    return theme.effectType === 'float' ? 'aiFloatAnim' : (theme.effectType === 'twinkle' ? 'aiTwinkleAnim' : 'aiFallAnim');
-  };
-
-  for (let i = 0; i < 28; i++) {
-    const em = emojiList[i % emojiList.length];
-    const animName = getAnimForEmoji(em);
-    const span = document.createElement('span');
-    span.textContent = em;
-    const left = Math.floor(Math.random() * 96);
-    const top = Math.floor(Math.random() * 92);
-    const size = /🌠|☄️/.test(em) ? (20 + Math.floor(Math.random() * 12)) : (14 + Math.floor(Math.random() * 14));
-    const dur = animName === 'aiShootAnim' ? (2.2 + Math.random() * 2.5).toFixed(1) : (4 + Math.random() * 5).toFixed(1);
-    const delay = (Math.random() * 4).toFixed(1);
-    const isCentered = animName === 'aiTwinkleAnim' || animName === 'aiSwirlAnim' || animName === 'aiPulseAnim';
-
-    span.style.cssText = `
-      position: absolute;
-      left: ${left}%;
-      top: ${isCentered ? top + '%' : '-30px'};
-      font-size: ${size}px;
-      animation: ${animName} ${dur}s ease-in-out ${delay}s infinite;
-      user-select: none;
-    `;
-    layer.appendChild(span);
+    try {
+      const parsedScene = JSON.parse(theme.customHtml);
+      if (parsedScene && Array.isArray(parsedScene.layers)) {
+        startCanvasScene(layer, parsedScene);
+        return;
+      }
+    } catch (e) {
+      layer.innerHTML = theme.customHtml;
+      return;
+    }
   }
 }
 

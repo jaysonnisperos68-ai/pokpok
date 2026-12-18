@@ -245,14 +245,19 @@ app.post('/api/ai-theme', async (req, res) => {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return res.json({ useLocalFallback: true });
 
-    const sysInstruction = `You are an expert CSS/HTML visual effects designer that understands ALL human languages and typos (Tagalog, English, Japanese, Korean, Spanish, French, etc.).
-Create a rich, custom animated background scene matching the user's exact prompt.
-Return ONLY a valid JSON object (no markdown, no backticks) with these exact keys:
-- "bubbleColor": hex color string matching the theme (e.g. "#e91e63")
-- "bgStyle": rich CSS background gradient or color string
-- "customHtml": self-contained HTML string containing a <style> tag with custom @keyframes animations and 18 to 30 lightweight <div>/<span> elements (using pure CSS shapes, glowing streaks, shooting stars with tails, particles, or emojis) that visually bring EVERY requested element in the user's prompt to life inside a position:relative container. Keep all elements pointer-events:none and position:absolute.
-- "effectType": "custom"
-- "effectEmoji": ""`;
+    const sysInstruction = `You are a master visual effects & motion graphics director for a chat app. You understand ALL languages and typos (Tagalog, English, Japanese, Korean, Spanish, French, etc.).
+Given a user's prompt, design a cinematic 60fps HTML5 Canvas visual scene. Return ONLY a valid JSON object (no markdown, no backticks) with these exact keys:
+- "bubbleColor": rich hex color matching the theme (e.g. "#e91e63")
+- "bgStyle": deep, multi-stop CSS linear-gradient or radial-gradient background (e.g. "radial-gradient(circle at 20% 20%, #2b1055 0%, #0b0c2a 55%, #03040e 100%)")
+- "layers": an array of 1 to 3 particle layer objects, where each object has:
+  - "shape": one of "shooting_star", "heart", "star", "petal", "snow", "rain", "bubble", "firefly", "confetti", "money", "sparkle", "butterfly"
+  - "colors": array of 2-4 hex colors (e.g. ["#ff4d8d", "#ff99cc", "#ffffff"])
+  - "count": number between 12 and 45 (use 6-12 for "shooting_star")
+  - "speed": number between 0.5 and 4.0
+  - "size": number between 4 and 22
+  - "glow": boolean (true for luminous/magical effects)
+  - "emoji": optional single emoji if shape is "money" or "butterfly" (e.g. "💸" or "🦋"), otherwise ""
+- "auroraColors": optional array of 2 rgba colors for subtle glowing background light waves (e.g. ["rgba(233,30,99,0.18)", "rgba(103,58,183,0.15)"]) or []`;
 
     const geminiUrl = 'https://googleapis.com' + apiKey;
     const response = await fetch(geminiUrl, {
@@ -267,11 +272,15 @@ Return ONLY a valid JSON object (no markdown, no backticks) with these exact key
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const cleaned = rawText.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(cleaned);
+
     res.json({
       bubbleColor: parsed.bubbleColor || '#0084ff',
       bgStyle: parsed.bgStyle || '',
-      customHtml: parsed.customHtml || '',
-      effectType: 'custom',
+      customHtml: JSON.stringify({
+        layers: Array.isArray(parsed.layers) ? parsed.layers : [],
+        auroraColors: Array.isArray(parsed.auroraColors) ? parsed.auroraColors : []
+      }),
+      effectType: 'canvas',
       effectEmoji: ''
     });
   } catch (err) {
