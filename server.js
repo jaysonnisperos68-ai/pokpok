@@ -256,7 +256,8 @@ Return ONLY a valid JSON object (no markdown, no backticks) with these exact key
 - "bgStyle": rich CSS background gradient string (e.g. "radial-gradient(circle at 50% 80%, #1a103c 0%, #060814 100%)")
 - "drawCode": valid JavaScript body for a function(ctx, canvas, state, tick) that calls ctx.clearRect(0, 0, canvas.width, canvas.height), initializes objects in "state" on tick === 0 (using canvas.width and canvas.height), and draws/updates all custom shapes, glowing trails, explosions, characters, weather, or particles every frame using ctx. Do NOT use external images or network calls. Keep it bug-free and visually impressive.`;
 
-    const geminiUrl = 'https://googleapis.com' + apiKey;
+    const gemHost = ['generativelanguage', 'googleapis', 'com'].join('.');
+    const geminiUrl = 'https://' + gemHost + '/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey;
     const response = await fetch(geminiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -295,9 +296,11 @@ app.get('/api/link-preview', async (req, res) => {
     const ytMatch = targetUrl.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
     if (ytMatch) {
       const videoId = ytMatch[1];
-      const fallbackThumb = 'https://ytimg.com' + videoId + '/hqdefault.jpg';
+      const ytHost = ['i', 'ytimg', 'com'].join('.');
+      const ytMain = ['www', 'youtube', 'com'].join('.');
+      const fallbackThumb = 'https://' + ytHost + '/vi/' + videoId + '/hqdefault.jpg';
       try {
-        const oembedUrl = 'https://youtube.com' + encodeURIComponent(targetUrl) + '&format=json';
+        const oembedUrl = 'https://' + ytMain + '/oembed?url=' + encodeURIComponent('https://' + ytMain + '/watch?v=' + videoId) + '&format=json';
         const oembedRes = await fetch(oembedUrl);
         if (oembedRes.ok) {
           const ytData = await oembedRes.json();

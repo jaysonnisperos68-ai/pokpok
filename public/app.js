@@ -419,31 +419,36 @@ socket.on('message-edited', ({ messageId, newText }) => {
   const bubble = document.getElementById(`bubble-text-${messageId}`);
   if (bubble) bubble.textContent = newText;
 });
-function formatTextWithLinks(escapedText) {
+function formatTextWithLinks(escapedText, hideRawUrls = false) {
   return escapedText.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+    if (hideRawUrls) return '';
     return `<a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="color:inherit; text-decoration:underline; word-break:break-all; font-weight:600;">${url}</a>`;
-  });
+  }).trim();
 }
 
 function startInlineYtEmbed(containerId, videoId) {
   const box = document.getElementById(containerId);
   if (!box) return;
-  const embedSrc = 'https://youtube-nocookie.com' + videoId + '?autoplay=1&rel=0';
+  const ytEmbedHost = ['www', 'youtube-nocookie', 'com'].join('.');
+  const embedSrc = 'https://' + ytEmbedHost + '/embed/' + videoId + '?autoplay=1&rel=0';
   box.innerHTML = `<iframe width="100%" height="155" src="${embedSrc}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen style="display:block;"></iframe>`;
 }
 
-async function hydrateLinkPreviewCard(cardId, url) {
+async function hydrateLinkPreviewCard(cardId, url, textBoxId) {
   const cardEl = document.getElementById(cardId);
+  const textBoxEl = document.getElementById(textBoxId);
   if (!cardEl) return;
 
   const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
   const videoId = ytMatch ? ytMatch[1] : null;
-  const fallbackYtThumb = videoId ? ('https://ytimg.com' + videoId + '/hqdefault.jpg') : '';
+  const ytHost = ['i', 'ytimg', 'com'].join('.');
+  const fallbackYtThumb = videoId ? ('https://' + ytHost + '/vi/' + videoId + '/hqdefault.jpg') : '';
 
   if (videoId) {
+    if (textBoxEl && !textBoxEl.textContent.trim()) textBoxEl.style.display = 'none';
     const boxId = `yt-box-${videoId}-${Math.floor(Math.random() * 10000)}`;
     cardEl.innerHTML = `
-      <div onclick="event.stopPropagation()" style="margin-top:8px; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.28); width:250px; max-width:100%; border:1px solid rgba(255,255,255,0.18);">
+      <div onclick="event.stopPropagation()" style="border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.28); width:250px; max-width:100%; border:1px solid rgba(255,255,255,0.18);">
         <div id="${boxId}" onclick="startInlineYtEmbed('${boxId}', '${videoId}')" style="position:relative; cursor:pointer; width:100%; height:142px; background:#000;">
           <img id="img-${cardId}" src="${fallbackYtThumb}" style="width:100%; height:100%; object-fit:cover; display:block;">
           <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.22);">
@@ -473,7 +478,15 @@ async function hydrateLinkPreviewCard(cardId, url) {
       return;
     }
 
-    if (!data.title && !data.image) return;
+    if (!data.title && !data.image) {
+      if (textBoxEl) {
+        textBoxEl.innerHTML = `<a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="color:inherit; text-decoration:underline; word-break:break-all; font-weight:600;">${url}</a>`;
+        textBoxEl.style.display = 'block';
+      }
+      return;
+    }
+
+    if (textBoxEl && !textBoxEl.textContent.trim()) textBoxEl.style.display = 'none';
 
     const safeTitle = (data.title || data.siteName || url).replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const safeDesc = (data.description || '').slice(0, 95).replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -482,7 +495,7 @@ async function hydrateLinkPreviewCard(cardId, url) {
       : '';
 
     cardEl.innerHTML = `
-      <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:block; margin-top:8px; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.22); text-decoration:none; color:inherit; border:1px solid rgba(255,255,255,0.16); width:250px; max-width:100%;">
+      <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:block; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.22); text-decoration:none; color:inherit; border:1px solid rgba(255,255,255,0.16); width:250px; max-width:100%;">
         ${imgHtml}
         <div style="padding:8px 10px;">
           <div style="font-size:10px; opacity:0.78; text-transform:uppercase; font-weight:700;">${data.siteName || ''}</div>
@@ -495,6 +508,9 @@ async function hydrateLinkPreviewCard(cardId, url) {
     if (videoId) {
       const titleEl = document.getElementById(`title-${cardId}`);
       if (titleEl) titleEl.textContent = 'YouTube Video';
+    } else if (textBoxEl) {
+      textBoxEl.innerHTML = `<a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="color:inherit; text-decoration:underline; word-break:break-all; font-weight:600;">${url}</a>`;
+      textBoxEl.style.display = 'block';
     }
   }
 }
@@ -525,8 +541,10 @@ function appendMessageToUI(msg) {
     : '';
 
   const safeText = (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const linkedTextHtml = formatTextWithLinks(safeText);
   const firstUrlMatch = (msg.text || '').match(/(https?:\/\/[^\s]+)/i);
+  const linkedTextHtml = formatTextWithLinks(safeText, Boolean(firstUrlMatch));
+  const textBoxId = `msg-txt-${msgId}`;
+  const textSpanHtml = `<div id="${textBoxId}" style="${linkedTextHtml ? 'margin-bottom:' + (firstUrlMatch ? '8px;' : '0;') : 'display:none;'}">${linkedTextHtml}</div>`;
   const linkCardId = firstUrlMatch ? `link-card-${msgId}` : '';
   const linkCardSlot = linkCardId ? `<div id="${linkCardId}"></div>` : '';
 
@@ -570,7 +588,7 @@ function appendMessageToUI(msg) {
         ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
         oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}', this);"
-        style="cursor:pointer;">${imageHtml}${linkedTextHtml}${linkCardSlot}</div>
+        style="cursor:pointer;">${imageHtml}${textSpanHtml}${linkCardSlot}</div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         ${threeDotsBlock}
@@ -585,7 +603,7 @@ function appendMessageToUI(msg) {
   area.scrollTop = area.scrollHeight;
 
   if (linkCardId && firstUrlMatch) {
-    hydrateLinkPreviewCard(linkCardId, firstUrlMatch[1]);
+    hydrateLinkPreviewCard(linkCardId, firstUrlMatch[1], textBoxId);
   }
 }
 
