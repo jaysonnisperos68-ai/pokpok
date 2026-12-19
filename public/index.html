@@ -211,8 +211,8 @@
         </div>
       </div>
       <div class="call-header-btns" id="privateCallBtns" style="display:none;">
-        <button type="button" class="call-icon-btn" onclick="startCall('audio')" title="Voice Call">📞</button>
-        <button type="button" class="call-icon-btn" onclick="startCall('video')" title="Video Call">📹</button>
+        <button type="button" class="call-icon-btn" id="audioCallHeaderBtn" onclick="startCall('audio')" title="Voice Call">📞</button>
+        <button type="button" class="call-icon-btn" id="videoCallHeaderBtn" onclick="startCall('video')" title="Video Call">📹</button>
         <button type="button" class="call-icon-btn" onclick="openPrivateSettings()" title="Chat Theme, Background & Ringtone">⚙️</button>
       </div>
     </div>
@@ -223,6 +223,26 @@
     </div>
 
     <div class="messages-area" id="messagesArea" style="position:relative; z-index:4;"></div>
+
+    <div id="outgoingRequestBanner" style="display:none; position:relative; z-index:5; padding:8px 14px; background:rgba(0,0,0,0.65); color:#e4e6eb; font-size:12px; text-align:center; border-top:1px solid rgba(255,255,255,0.12);">
+      ⏳ Message request sent. Calls and active status will unlock once accepted.
+    </div>
+
+    <div id="messageRequestBar" style="display:none; position:relative; z-index:5; background:var(--bg-panel); border-top:1px solid var(--border); padding:14px 16px; text-align:center; flex-shrink:0;">
+      <p id="messageRequestPromptText" style="font-size:12px; color:var(--text-sub); line-height:1.4; margin-bottom:12px;">
+        If you accept, this user will be able to call you and see information like your active status and when you've read messages.
+      </p>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+        <button type="button" onclick="handleChatRelationAction('block')" style="padding:10px; border-radius:10px; border:none; background:var(--bg-input); color:#ff4d4f; font-weight:700; font-size:14px; cursor:pointer;">Block</button>
+        <button type="button" onclick="handleChatRelationAction('delete')" style="padding:10px; border-radius:10px; border:none; background:var(--bg-input); color:#ff4d4f; font-weight:700; font-size:14px; cursor:pointer;">Delete</button>
+        <button type="button" onclick="handleChatRelationAction('accept')" style="padding:10px; border-radius:10px; border:none; background:#0084ff; color:#ffffff; font-weight:700; font-size:14px; cursor:pointer;">Accept</button>
+      </div>
+    </div>
+
+    <div id="blockedChatBar" style="display:none; position:relative; z-index:5; background:var(--bg-panel); border-top:1px solid var(--border); padding:14px 16px; text-align:center; flex-shrink:0;">
+      <p id="blockedChatText" style="font-size:13px; color:var(--text-sub); margin-bottom:8px;">You blocked messages and calls from this account.</p>
+      <button type="button" id="unblockChatBtn" onclick="handleChatRelationAction('unblock')" style="padding:8px 18px; border-radius:10px; border:none; background:var(--bg-input); color:var(--text-main); font-weight:600; font-size:13px; cursor:pointer;">Unblock</button>
+    </div>
 
     <form class="input-bar" id="chatForm" style="position:relative; z-index:5;">
       <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 10px;">📷</button>
@@ -237,6 +257,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=60"></script>
+  <script src="app.js?v=64"></script>
 </body>
 </html>

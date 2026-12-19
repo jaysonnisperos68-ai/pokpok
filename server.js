@@ -63,12 +63,58 @@ const roomThemeSchema = new mongoose.Schema({
   ringtoneAudio: { type: String, default: '' }
 }, { timestamps: true, strict: false });
 
+const chatRelationSchema = new mongoose.Schema({
+  room: { type: String, unique: true, index: true },
+  status: { type: String, enum: ['none', 'pending', 'accepted', 'blocked'], default: 'none' },
+  requesterId: { type: String, default: '' },
+  receiverId: { type: String, default: '' },
+  blockedBy: { type: String, default: '' }
+}, { timestamps: true, strict: false });
+
 const User = mongoose.model('User', userSchema);
 const Message = mongoose.model('Message', messageSchema);
 const RoomTheme = mongoose.model('RoomTheme', roomThemeSchema);
+const ChatRelation = mongoose.model('ChatRelation', chatRelationSchema);
 
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
+}
+
+async function getOrInitRelation(room, senderId = '', receiverId = '') {
+  if (!room || room === 'global') return { room: 'global', status: 'accepted' };
+  let rel = await ChatRelation.findOne({ room }).lean();
+  if (rel) return rel;
+
+  const parts = room.split('_');
+  if (parts.length === 2) {
+    const [id1, id2] = parts;
+    const existingCount = await Message.countDocuments({
+      $or: [
+        { room: { $in: [`${id1}_${id2}`, `${id2}_${id1}`, `private_${id1}_${id2}`, `private_${id2}_${id1}`] } },
+        { senderId: id1, receiverId: id2 },
+        { senderId: id2, receiverId: id1 }
+      ]
+    });
+    if (existingCount > 0) {
+      rel = await ChatRelation.findOneAndUpdate(
+        { room },
+        { room, status: 'accepted', requesterId: id1, receiverId: id2 },
+        { upsert: true, new: true }
+      ).lean();
+      return rel;
+    }
+  }
+
+  if (senderId && receiverId) {
+    rel = await ChatRelation.findOneAndUpdate(
+      { room },
+      { room, status: 'pending', requesterId: String(senderId), receiverId: String(receiverId), blockedBy: '' },
+      { upsert: true, new: true }
+    ).lean();
+    return rel;
+  }
+
+  return { room, status: 'none', requesterId: '', receiverId: '', blockedBy: '' };
 }
 
 function normalizeMessage(doc, emailToIdMap = {}) {
@@ -204,6 +250,77 @@ app.post('/api/avatar', async (req, res) => {
     res.json({ avatar: user.avatar });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update avatar' });
+  }
+});
+
+app.get('/api/chat-relation/:room', async (req, res) => {
+  try {
+    const rel = await getOrInitRelation(req.params.room);
+    res.json(rel);
+  } catch (err) {
+    res.json({ room: req.params.room, status: 'none' });
+  }
+});
+
+app.post('/api/chat-relation', async (req, res) => {
+  try {
+    const { room, action, userId, targetId } = req.body;
+    if (!room || !action || !userId) return res.status(400).json({ error: 'Missing fields' });
+
+    if (action === 'accept') {
+      const updated = await ChatRelation.findOneAndUpdate(
+        { room },
+        { room, status: 'accepted', blockedBy: '' },
+        { upsert: true, new: true }
+      ).lean();
+      io.emit('chat-relation-updated', updated);
+      return res.json(updated);
+    }
+
+    if (action === 'block') {
+      const updated = await ChatRelation.findOneAndUpdate(
+        { room },
+        { room, status: 'blocked', blockedBy: String(userId) },
+        { upsert: true, new: true }
+      ).lean();
+      io.emit('chat-relation-updated', updated);
+      return res.json(updated);
+    }
+
+    if (action === 'unblock') {
+      const updated = await ChatRelation.findOneAndUpdate(
+        { room },
+        { room, status: 'accepted', blockedBy: '' },
+        { upsert: true, new: true }
+      ).lean();
+      io.emit('chat-relation-updated', updated);
+      return res.json(updated);
+    }
+
+    if (action === 'delete') {
+      const parts = room.split('_');
+      if (parts.length === 2) {
+        const [id1, id2] = parts;
+        await Message.deleteMany({
+          $or: [
+            { room: { $in: [`${id1}_${id2}`, `${id2}_${id1}`] } },
+            { senderId: id1, receiverId: id2 },
+            { senderId: id2, receiverId: id1 }
+          ]
+        });
+      }
+      const updated = await ChatRelation.findOneAndUpdate(
+        { room },
+        { room, status: 'none', requesterId: '', receiverId: '', blockedBy: '' },
+        { upsert: true, new: true }
+      ).lean();
+      io.emit('chat-relation-updated', updated);
+      return res.json(updated);
+    }
+
+    res.status(400).json({ error: 'Invalid action' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 app.get('/api/room-theme/:room', async (req, res) => {
@@ -365,6 +482,28 @@ app.post('/api/messages', async (req, res) => {
     const isGlobal = !receiverId || receiverId === 'global';
     const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
 
+    if (!isGlobal) {
+      const rel = await getOrInitRelation(room, senderId, receiverId);
+      if (rel.status === 'blocked') {
+        return res.status(403).json({ error: 'Hindi maaaring magpadala ng mensahe dahil naka-block ang chat na ito.' });
+      }
+      if (rel.status === 'pending' && String(rel.receiverId) === String(senderId)) {
+        const accepted = await ChatRelation.findOneAndUpdate(
+          { room },
+          { status: 'accepted' },
+          { new: true }
+        ).lean();
+        io.emit('chat-relation-updated', accepted);
+      } else if (rel.status === 'none') {
+        const pending = await ChatRelation.findOneAndUpdate(
+          { room },
+          { room, status: 'pending', requesterId: String(senderId), receiverId: String(receiverId), blockedBy: '' },
+          { upsert: true, new: true }
+        ).lean();
+        io.emit('chat-relation-updated', pending);
+      }
+    }
+
     const saved = await Message.create({
       msgId: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       room,
@@ -484,6 +623,15 @@ io.on('connection', (socket) => {
       const isGlobal = !receiverId || receiverId === 'global';
       const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
 
+      if (!isGlobal) {
+        const rel = await getOrInitRelation(room, senderId, receiverId);
+        if (rel.status === 'blocked') return;
+        if (rel.status === 'pending' && String(rel.receiverId) === String(senderId)) {
+          const accepted = await ChatRelation.findOneAndUpdate({ room }, { status: 'accepted' }, { new: true }).lean();
+          io.emit('chat-relation-updated', accepted);
+        }
+      }
+
       const saved = await Message.create({
         msgId: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
         room,
@@ -508,6 +656,10 @@ io.on('connection', (socket) => {
   socket.on('mark-seen', async ({ room, userId }) => {
     try {
       if (!room || !userId) return;
+      if (room !== 'global') {
+        const rel = await getOrInitRelation(room);
+        if (rel.status !== 'accepted') return;
+      }
       const uid = String(userId);
       await Message.updateMany({ room, seenBy: { $ne: uid } }, { $addToSet: { seenBy: uid } });
       io.emit('messages-seen', { room, userId: uid });
@@ -580,7 +732,16 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('call-user', ({ to, offer, callType, callerName, callerAvatar }) => {
+  socket.on('call-user', async ({ to, offer, callType, callerName, callerAvatar }) => {
+    const callerId = socket.userId;
+    if (callerId && to) {
+      const room = getPrivateRoom(callerId, to);
+      const rel = await getOrInitRelation(room);
+      if (rel.status !== 'accepted') {
+        socket.emit('call-not-allowed', { reason: 'Kailangan munang i-accept ang message request bago makatawag.' });
+        return;
+      }
+    }
     io.to(String(to)).emit('incoming-call', {
       from: socket.userId || socket.id,
       callerSocketId: socket.id,
