@@ -5,6 +5,7 @@ let currentUser = JSON.parse(localStorage.getItem('messengerUser')) || null;
 let allUsers = [];
 let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
+let currentRoomRelation = { status: 'accepted', requesterId: '', receiverId: '', blockedBy: '' };
 let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' };
 let aiCanvasAnimId = null;
 let authMode = 'login';
@@ -305,6 +306,135 @@ function getRoomId(targetId) {
   return [String(currentUser._id), String(targetId)].sort().join('_');
 }
 
+async function loadChatRelation(room) {
+  try {
+    const res = await fetch(`/api/chat-relation/${room}`);
+    const rel = await res.json();
+    currentRoomRelation = rel;
+    applyChatRelationUI(rel);
+  } catch (e) {
+    currentRoomRelation = { status: 'accepted' };
+    applyChatRelationUI(currentRoomRelation);
+  }
+}
+
+function applyChatRelationUI(rel) {
+  const reqBar = document.getElementById('messageRequestBar');
+  const outBanner = document.getElementById('outgoingRequestBanner');
+  const blockedBar = document.getElementById('blockedChatBar');
+  const chatForm = document.getElementById('chatForm');
+  const audioBtn = document.getElementById('audioCallHeaderBtn');
+  const videoBtn = document.getElementById('videoCallHeaderBtn');
+  const headerStatus = document.getElementById('headerStatus');
+
+  if (!reqBar || !chatForm) return;
+
+  if (activeChat.id === 'global') {
+    reqBar.style.display = 'none';
+    if (outBanner) outBanner.style.display = 'none';
+    if (blockedBar) blockedBar.style.display = 'none';
+    chatForm.style.display = 'flex';
+    return;
+  }
+
+  const status = rel?.status || 'none';
+  const isAccepted = status === 'accepted';
+  const isBlocked = status === 'blocked';
+  const isIncomingRequest = status === 'pending' && String(rel.receiverId) === String(currentUser._id);
+  const isOutgoingRequest = (status === 'pending' && String(rel.requesterId) === String(currentUser._id)) || status === 'none';
+
+  if (audioBtn) {
+    audioBtn.style.opacity = isAccepted ? '1' : '0.35';
+    audioBtn.title = isAccepted ? 'Voice Call' : 'Accept message request first to call';
+  }
+  if (videoBtn) {
+    videoBtn.style.opacity = isAccepted ? '1' : '0.35';
+    videoBtn.title = isAccepted ? 'Video Call' : 'Accept message request first to video call';
+  }
+
+  if (headerStatus && activeChat.id !== 'global') {
+    if (!isAccepted) {
+      headerStatus.style.display = 'block';
+      headerStatus.textContent = isBlocked ? 'Blocked' : 'Message Request';
+    } else {
+      const isOnline = onlineUserIds.includes(String(activeChat.id));
+      headerStatus.style.display = 'block';
+      headerStatus.textContent = isOnline ? 'Active now' : 'Offline';
+    }
+  }
+
+  if (isBlocked) {
+    reqBar.style.display = 'none';
+    if (outBanner) outBanner.style.display = 'none';
+    chatForm.style.display = 'none';
+    if (blockedBar) {
+      blockedBar.style.display = 'block';
+      const iBlocked = String(rel.blockedBy) === String(currentUser._id);
+      document.getElementById('blockedChatText').textContent = iBlocked
+        ? `You blocked messages and calls from ${activeChat.name}.`
+        : 'You cannot reply or call in this conversation.';
+      document.getElementById('unblockChatBtn').style.display = iBlocked ? 'inline-block' : 'none';
+    }
+    return;
+  }
+
+  if (blockedBar) blockedBar.style.display = 'none';
+
+  if (isIncomingRequest) {
+    reqBar.style.display = 'block';
+    if (outBanner) outBanner.style.display = 'none';
+    chatForm.style.display = 'none';
+    const promptEl = document.getElementById('messageRequestPromptText');
+    if (promptEl) {
+      promptEl.textContent = `If you accept, ${activeChat.name} will be able to call you and see information like your active status and when you've read messages.`;
+    }
+  } else {
+    reqBar.style.display = 'none';
+    chatForm.style.display = 'flex';
+    if (outBanner) {
+      outBanner.style.display = (status === 'pending' && isOutgoingRequest) ? 'block' : 'none';
+    }
+  }
+}
+
+async function handleChatRelationAction(action) {
+  if (!activeChat || activeChat.id === 'global') return;
+  if (action === 'delete' && !confirm(`Delete message request from ${activeChat.name}?`)) return;
+  if (action === 'block' && !confirm(`Block ${activeChat.name}? Hindi na siya makakapag-message o makakatawag sa iyo.`)) return;
+
+  const room = getRoomId(activeChat.id);
+  try {
+    const res = await fetch('/api/chat-relation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        room,
+        action,
+        userId: String(currentUser._id),
+        targetId: String(activeChat.id)
+      })
+    });
+    const updated = await res.json();
+    currentRoomRelation = updated;
+    applyChatRelationUI(updated);
+
+    if (action === 'delete') {
+      document.getElementById('messagesArea').innerHTML = '';
+      goBackToChats();
+    } else if (action === 'accept') {
+      socket.emit('mark-seen', { room, userId: currentUser._id });
+    }
+  } catch (e) {}
+}
+
+socket.on('chat-relation-updated', (updated) => {
+  if (activeChat && activeChat.id !== 'global' && updated.room === getRoomId(activeChat.id)) {
+    currentRoomRelation = updated;
+    applyChatRelationUI(updated);
+    const msgsResPromise = fetch(`/api/messages/${updated.room}`).then((r) => r.json()).then(renderMessages);
+  }
+});
+
 async function openChat(id, name, avatar, color, statusText) {
   activeChat = { id: String(id), name, avatar, color };
   document.body.classList.add('mobile-chat-open');
@@ -320,6 +450,8 @@ async function openChat(id, name, avatar, color, statusText) {
   document.getElementById('infoAvatar').style.display = isGlobal ? 'none' : 'flex';
 
   if (isGlobal) {
+    currentRoomRelation = { status: 'accepted' };
+    applyChatRelationUI(currentRoomRelation);
     const badge = document.getElementById('badge-global');
     if (badge) badge.style.display = 'none';
     const onlineCount = Math.max(1, onlineUserIds.length);
@@ -337,11 +469,8 @@ async function openChat(id, name, avatar, color, statusText) {
     renderAvatarElement(document.getElementById('headerAvatar'), name, avatar, color);
     renderAvatarElement(document.getElementById('infoAvatar'), name, avatar, color);
     document.getElementById('headerName').textContent = name;
-    const isOnline = onlineUserIds.includes(String(id));
-    document.getElementById('headerStatus').style.display = 'block';
-    document.getElementById('headerStatus').textContent = isOnline ? 'Active now' : 'Offline';
     document.getElementById('infoName').textContent = name;
-    document.getElementById('infoDesc').textContent = isOnline ? 'Active now' : 'Offline';
+    await loadChatRelation(getRoomId(id));
     await loadRoomTheme(getRoomId(id));
   }
 
@@ -349,12 +478,29 @@ async function openChat(id, name, avatar, color, statusText) {
   const res = await fetch(`/api/messages/${room}`);
   const messages = await res.json();
   renderMessages(messages);
-  socket.emit('mark-seen', { room, userId: currentUser._id });
+  if (isGlobal || currentRoomRelation.status === 'accepted') {
+    socket.emit('mark-seen', { room, userId: currentUser._id });
+  }
 }
 
 function renderMessages(messages) {
   const area = document.getElementById('messagesArea');
   area.innerHTML = '';
+
+  if (activeChat.id !== 'global' && currentRoomRelation.status !== 'accepted') {
+    const intro = document.createElement('div');
+    intro.style.cssText = 'text-align:center; padding:22px 16px 18px; display:flex; flex-direction:column; align-items:center; gap:6px;';
+    const avatarHtml = activeChat.avatar
+      ? `<img src="${activeChat.avatar}" style="width:76px; height:76px; border-radius:50%; object-fit:cover;">`
+      : `<div style="width:76px; height:76px; border-radius:50%; background:${activeChat.color}; color:#fff; font-size:30px; font-weight:700; display:flex; align-items:center; justify-content:center;">${activeChat.name.charAt(0).toUpperCase()}</div>`;
+    intro.innerHTML = `
+      ${avatarHtml}
+      <h3 style="font-size:18px; margin-top:4px;">${activeChat.name}</h3>
+      <p style="font-size:12px; color:var(--text-sub);">You're not connected yet • Calls are disabled until accepted</p>
+    `;
+    area.appendChild(intro);
+  }
+
   messages.forEach((msg) => appendMessageToUI(msg));
   area.scrollTop = area.scrollHeight;
 }
@@ -530,7 +676,7 @@ function appendMessageToUI(msg) {
     : '';
 
   const seenUsers = (msg.seenBy || []).filter((uid) => String(uid) !== String(currentUser._id));
-  const seenHtml = isMe && seenUsers.length > 0
+  const seenHtml = isMe && seenUsers.length > 0 && (activeChat.id === 'global' || currentRoomRelation.status === 'accepted')
     ? `<div style="display:flex; gap:3px; margin-top:3px;">${seenUsers.map((uid) => {
         const u = allUsers.find((x) => String(x._id) === String(uid));
         if (!u) return '';
@@ -641,8 +787,16 @@ document.getElementById('chatForm').onsubmit = async function(e) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
+    if (res.status === 403) {
+      const errData = await res.json();
+      alert(errData.error || 'Blocked conversation.');
+      return;
+    }
     if (!res.ok) {
       socket.emit('send-message', payload);
+    }
+    if (activeChat.id !== 'global' && currentRoomRelation.status === 'none') {
+      await loadChatRelation(getRoomId(activeChat.id));
     }
   } catch (err) {
     socket.emit('send-message', payload);
@@ -1507,7 +1661,7 @@ socket.on('account-removed', () => {
   location.reload();
 });
 
-socket.on('new-message', (msg) => {
+socket.on('new-message', async (msg) => {
   if (msg._id && document.getElementById(`msg-row-${msg._id}`)) return;
 
   const isGlobalMsg = msg.room === 'global' || msg.receiverId === 'global';
@@ -1518,8 +1672,11 @@ socket.on('new-message', (msg) => {
 
   if ((activeChat.id === 'global' && isGlobalMsg) || isMyPrivateChat) {
     document.getElementById(`typing-${msg.senderId}`)?.remove();
+    if (!isGlobalMsg && currentRoomRelation.status === 'none') {
+      await loadChatRelation(getRoomId(activeChat.id));
+    }
     appendMessageToUI(msg);
-    if (String(msg.senderId) !== String(currentUser._id)) {
+    if (String(msg.senderId) !== String(currentUser._id) && (isGlobalMsg || currentRoomRelation.status === 'accepted')) {
       socket.emit('mark-seen', { room: getRoomId(activeChat.id), userId: currentUser._id });
     }
   } else if (isGlobalMsg) {
@@ -1733,6 +1890,11 @@ window.startCall = async function(callType = 'video') {
     return;
   }
 
+  if (currentRoomRelation.status !== 'accepted') {
+    alert(`Hindi pa maaaring tumawag kay ${activeChat.name}. Kailangan munang i-accept ang message request bago makatawag.`);
+    return;
+  }
+
   currentCallPartnerId = String(activeChat.id);
   iceCandidateQueue = [];
   currentFacingMode = 'user';
@@ -1931,6 +2093,13 @@ function endCallCleanup() {
   document.getElementById('incomingCallOverlay').style.display = 'none';
   document.getElementById('activeCallOverlay').style.display = 'none';
 }
+
+socket.off('call-not-allowed');
+socket.on('call-not-allowed', ({ reason }) => {
+  stopRingtone();
+  endCallCleanup();
+  alert(reason || 'Kailangan munang i-accept ang message request bago makatawag.');
+});
 
 socket.off('incoming-call');
 socket.on('incoming-call', async ({ from, offer, callType, callerName, callerAvatar }) => {
