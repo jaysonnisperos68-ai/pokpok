@@ -306,6 +306,24 @@ function cancelReplyQuote() {
   if (bar) bar.style.display = 'none';
 }
 
+async function translateMessageBubble(msgId, text) {
+  const slot = document.getElementById(`trans-slot-${msgId}`);
+  if (!slot || !text) return;
+  slot.style.display = 'block';
+  slot.textContent = '🌐 Translating...';
+  try {
+    const res = await fetch('/api/ai-translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text })
+    });
+    const data = await res.json();
+    slot.textContent = `🌐 ${data.translation || 'Hindi maisalin.'}`;
+  } catch (e) {
+    slot.textContent = '🌐 Error sa pagsasalin.';
+  }
+}
+
 async function handleMediaSheetAction(action) {
   const msgObj = activeSheetMessage;
   closeMediaActionSheet();
@@ -314,6 +332,15 @@ async function handleMediaSheetAction(action) {
 
   if (action === 'reply') {
     setReplyQuote(msgObj);
+    return;
+  }
+
+  if (action === 'translate') {
+    if (!msgObj.text) {
+      alert('Walang text na isasalin sa message na ito.');
+      return;
+    }
+    await translateMessageBubble(msgId, msgObj.text);
     return;
   }
 
@@ -841,6 +868,7 @@ function appendMessageToUI(msg) {
   const textSpanHtml = `<div id="${textBoxId}" style="${linkedTextHtml ? 'margin-bottom:' + (firstUrlMatch ? '8px;' : '0;') : 'display:none;'}">${linkedTextHtml}</div>`;
   const linkCardId = firstUrlMatch ? `link-card-${msgId}` : '';
   const linkCardSlot = linkCardId ? `<div id="${linkCardId}"></div>` : '';
+  const translationSlot = `<div id="trans-slot-${msgId}" style="display:none; margin-top:6px; padding-top:5px; border-top:1px dashed rgba(255,255,255,0.35); font-size:12.5px; opacity:0.95; font-style:italic;"></div>`;
 
   const escapedForAttr = (msg.text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
@@ -882,7 +910,7 @@ function appendMessageToUI(msg) {
         ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
         oncontextmenu="event.preventDefault(); showEmojiPickerAndActionSheet('${msgId}', this);"
-        style="cursor:pointer;">${replyQuoteHtml}${imageHtml}${textSpanHtml}${linkCardSlot}</div>
+        style="cursor:pointer;">${replyQuoteHtml}${imageHtml}${textSpanHtml}${linkCardSlot}${translationSlot}</div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         ${threeDotsBlock}
