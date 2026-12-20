@@ -326,6 +326,8 @@
       <button type="button" onclick="cancelReplyQuote()" style="background:none; border:none; color:var(--text-sub); font-size:16px; cursor:pointer;">✕</button>
     </div>
 
+    <div id="smartReplyChipsBar" style="display:none; position:relative; z-index:5; background:var(--bg-panel); border-top:1px solid var(--border); padding:6px 12px; align-items:center; gap:6px; overflow-x:auto; white-space:nowrap;"></div>
+
     <form class="input-bar" id="chatForm" style="position:relative; z-index:5;">
       <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 10px;">📷</button>
       <input type="text" id="messageInput" placeholder="Aa (o mag-type ng @ai para magtanong)" autocomplete="off">
@@ -339,6 +341,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=69"></script>
+  <script src="app.js?v=70"></script>
 </body>
 </html>

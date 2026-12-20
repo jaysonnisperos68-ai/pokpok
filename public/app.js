@@ -233,6 +233,23 @@ function renderUsersList() {
       border-color: #4e4f50;
       color: #fff;
     }
+    .smart-chip-btn {
+      background: var(--bg-input, #e4e6eb);
+      color: var(--text-main, #050505);
+      border: 1px solid rgba(0, 132, 255, 0.35);
+      border-radius: 18px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.12s, background 0.15s;
+    }
+    .smart-chip-btn:hover {
+      background: #0084ff;
+      color: #fff;
+      transform: scale(1.03);
+    }
   `;
   document.head.appendChild(style);
 })();
@@ -240,6 +257,55 @@ function renderUsersList() {
 const messageDataStore = {};
 let longPressTimer = null;
 let justLongPressed = false;
+
+function hideSmartReplies() {
+  const bar = document.getElementById('smartReplyChipsBar');
+  if (bar) {
+    bar.style.display = 'none';
+    bar.innerHTML = '';
+  }
+}
+
+async function loadAndRenderSmartReplies(text, senderName) {
+  const bar = document.getElementById('smartReplyChipsBar');
+  if (!bar || !text || text.length > 250 || /^🤖\s*Gemini AI:/i.test(text)) return;
+  try {
+    const res = await fetch('/api/ai-smart-replies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, senderName })
+    });
+    const data = await res.json();
+    const replies = Array.isArray(data.replies) ? data.replies : [];
+    if (!replies.length) {
+      hideSmartReplies();
+      return;
+    }
+    bar.innerHTML = `<span style="font-size:11px; color:var(--text-sub); font-weight:700; flex-shrink:0;">✨ AI:</span>`;
+    replies.forEach((replyText) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'smart-chip-btn';
+      btn.textContent = replyText;
+      btn.onclick = () => {
+        const input = document.getElementById('messageInput');
+        if (input) {
+          input.value = replyText;
+          hideSmartReplies();
+          document.getElementById('chatForm').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+        }
+      };
+      bar.appendChild(btn);
+    });
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'background:none; border:none; color:var(--text-sub); font-size:14px; cursor:pointer; margin-left:auto; padding:0 4px;';
+    closeBtn.onclick = hideSmartReplies;
+    bar.appendChild(closeBtn);
+    bar.style.display = 'flex';
+  } catch (e) {}
+}
 
 function startBubblePress(e, msgId, bubbleEl) {
   justLongPressed = false;
@@ -604,6 +670,7 @@ socket.on('chat-relation-updated', (updated) => {
 async function openChat(id, name, avatar, color, statusText) {
   activeChat = { id: String(id), name, avatar, color };
   cancelReplyQuote();
+  hideSmartReplies();
   dismissPinnedBanner();
   document.body.classList.add('mobile-chat-open');
 
@@ -969,6 +1036,7 @@ document.getElementById('chatForm').onsubmit = async function(e) {
 
   input.value = '';
   cancelReplyQuote();
+  hideSmartReplies();
 
   try {
     const res = await fetch('/api/messages', {
@@ -1868,8 +1936,13 @@ socket.on('new-message', async (msg) => {
       await loadChatRelation(getRoomId(activeChat.id));
     }
     appendMessageToUI(msg);
-    if (String(msg.senderId) !== String(currentUser._id) && (isGlobalMsg || currentRoomRelation.status === 'accepted')) {
-      socket.emit('mark-seen', { room: getRoomId(activeChat.id), userId: currentUser._id });
+    if (String(msg.senderId) !== String(currentUser._id)) {
+      if (isGlobalMsg || currentRoomRelation.status === 'accepted') {
+        socket.emit('mark-seen', { room: getRoomId(activeChat.id), userId: currentUser._id });
+      }
+      if (msg.text) {
+        loadAndRenderSmartReplies(msg.text, msg.senderName);
+      }
     }
   } else if (isGlobalMsg) {
     const badge = document.getElementById('badge-global');

@@ -453,6 +453,25 @@ app.post('/api/ai-translate', async (req, res) => {
   }
 });
 
+app.post('/api/ai-smart-replies', async (req, res) => {
+  try {
+    const { text, senderName } = req.body;
+    if (!text) return res.json({ replies: [] });
+
+    const prompt = `Given this incoming chat message from ${senderName || 'a friend'}: "${text}"
+Generate 3 short, natural, casual one-tap reply suggestions in the same language (Taglish/Tagalog or English, max 5 words each, with optional emoji).
+Return ONLY a valid JSON array of 3 strings (no markdown, no backticks), e.g. ["Sige, g! 👍", "Nasa byahe na ako 🚗", "Mamaya na lang"]`;
+
+    const raw = await callGeminiText(prompt);
+    if (!raw) return res.json({ replies: [] });
+    const cleaned = raw.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(cleaned);
+    res.json({ replies: Array.isArray(parsed) ? parsed.slice(0, 3) : [] });
+  } catch (err) {
+    res.json({ replies: [] });
+  }
+});
+
 app.get('/api/link-preview', async (req, res) => {
   try {
     const targetUrl = req.query.url;
