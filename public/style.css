@@ -696,3 +696,5 @@ body {
 [id^='poll-box-'] > div:first-child { font-size: 19px !important; font-weight: 800 !important; margin-bottom: 10px !important; }
 [id^='poll-box-'] button { padding: 14px 16px !important; border-radius: 14px !important; }
 [id^='poll-box-'] button span:first-child { font-size: 15.5px !important; font-weight: 700 !important; }
+
+body:has(#centerPollFloatOverlay[style*='display: block']) .msg-row:has([id^='poll-box-']) { display: none !important; }
