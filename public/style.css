@@ -688,3 +688,11 @@ body {
 [id^='poll-box-'] > div:nth-child(2) { font-size: 16.5px !important; font-weight: 800 !important; margin-bottom: 8px !important; }
 [id^='poll-box-'] button { padding: 11px 13px !important; margin-top: 8px !important; border-radius: 12px !important; }
 [id^='poll-box-'] button span:first-child { font-size: 14px !important; font-weight: 700 !important; }
+
+.msg-row:has([id^='poll-box-']) { align-items: center !important; width: 100% !important; margin-bottom: 20px !important; }
+.msg-row:has([id^='poll-box-']) > div { width: 100% !important; justify-content: center !important; }
+.msg-bubble:has([id^='poll-box-']) { width: calc(100% - 100px) !important; max-width: 720px !important; min-width: 280px !important; margin: 0 50px !important; padding: 16px 20px !important; border-radius: 22px !important; }
+[id^='poll-box-'] { width: 100% !important; max-width: 100% !important; }
+[id^='poll-box-'] > div:first-child { font-size: 19px !important; font-weight: 800 !important; margin-bottom: 10px !important; }
+[id^='poll-box-'] button { padding: 14px 16px !important; border-radius: 14px !important; }
+[id^='poll-box-'] button span:first-child { font-size: 15.5px !important; font-weight: 700 !important; }
