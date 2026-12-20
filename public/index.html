@@ -144,6 +144,69 @@
       </button>
     </div>
   </div>
+  <div class="login-overlay" id="createPollOverlay" style="display:none; z-index:9680;" onclick="closeCreatePollModal()">
+    <div class="login-card" style="max-width:400px; width:92%; max-height:85vh; overflow-y:auto;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
+        <h3 style="font-size:17px;">📊 Create Live Chat Poll</h3>
+        <button type="button" class="dots-btn" onclick="closeCreatePollModal()">✕</button>
+      </div>
+      <input type="text" id="pollQuestionInput" placeholder="Tanong (hal. Saan tayo kakain mamaya?)" style="margin-top:6px;">
+      <div id="pollOptionsContainer" style="display:flex; flex-direction:column; gap:6px; margin-top:4px;">
+        <input type="text" class="poll-option-input" placeholder="Option 1 (hal. Jollibee)">
+        <input type="text" class="poll-option-input" placeholder="Option 2 (hal. Samgyupsal)">
+        <input type="text" class="poll-option-input" placeholder="Option 3 (Optional)">
+        <input type="text" class="poll-option-input" placeholder="Option 4 (Optional)">
+      </div>
+      <button type="button" onclick="submitCreatePoll()" style="margin-top:8px; background:#0084ff; color:#fff; border:none; padding:11px; border-radius:10px; font-weight:700; cursor:pointer; width:100%;">
+        🚀 Post Poll
+      </button>
+    </div>
+  </div>
+
+  <div class="login-overlay" id="searchGalleryOverlay" style="display:none; z-index:9685;" onclick="closeSearchGalleryModal()">
+    <div class="login-card" style="max-width:450px; width:94%; max-height:86vh; overflow-y:auto;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
+        <h3 style="font-size:17px;">🔍 Search & Shared Media</h3>
+        <button type="button" class="dots-btn" onclick="closeSearchGalleryModal()">✕</button>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:6px;">
+        <button type="button" id="sgTabSearch" onclick="switchSearchGalleryTab('search')" style="padding:8px; border-radius:9px; border:none; background:#0084ff; color:#fff; font-weight:700; font-size:12px; cursor:pointer;">🔍 Messages</button>
+        <button type="button" id="sgTabPhotos" onclick="switchSearchGalleryTab('photos')" style="padding:8px; border-radius:9px; border:none; background:var(--bg-input); color:var(--text-main); font-weight:700; font-size:12px; cursor:pointer;">🖼️ Photos</button>
+        <button type="button" id="sgTabLinks" onclick="switchSearchGalleryTab('links')" style="padding:8px; border-radius:9px; border:none; background:var(--bg-input); color:var(--text-main); font-weight:700; font-size:12px; cursor:pointer;">🔗 Links</button>
+      </div>
+      <div id="sgSearchInputWrap" style="margin-top:6px;">
+        <input type="text" id="chatKeywordSearchInput" oninput="filterChatSearchResults(this.value)" placeholder="Mag-type ng keyword para hanapin sa chat...">
+      </div>
+      <div id="sgResultsBody" style="margin-top:8px; max-height:330px; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <div class="login-overlay" id="aiImageGenOverlay" style="display:none; z-index:9690;" onclick="closeAiImageGenModal()">
+    <div class="login-card" style="max-width:410px; width:92%; max-height:85vh; overflow-y:auto;" onclick="event.stopPropagation()">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
+        <h3 style="font-size:17px;">🎨 AI Image & Sticker Generator</h3>
+        <button type="button" class="dots-btn" onclick="closeAiImageGenModal()">✕</button>
+      </div>
+      <p style="font-size:12px; color:var(--text-sub); margin-top:4px;">Mag-describe ng kahit anong sticker o artwork (hal. "cute cat riding jeepney in Manila", "neon love heart", "coffee cup sticker").</p>
+      <div style="display:flex; gap:6px; margin-top:6px;">
+        <button type="button" id="aiGenStyleArt" onclick="setAiGenStyle('art')" style="flex:1; padding:7px; border-radius:9px; border:none; background:#0084ff; color:#fff; font-weight:700; font-size:12px; cursor:pointer;">🖼️ Full Artwork</button>
+        <button type="button" id="aiGenStyleSticker" onclick="setAiGenStyle('sticker')" style="flex:1; padding:7px; border-radius:9px; border:none; background:var(--bg-input); color:var(--text-main); font-weight:700; font-size:12px; cursor:pointer;">🏷️ Chat Sticker</button>
+      </div>
+      <input type="text" id="aiImagePromptInput" placeholder="I-type ang gusto mong ipagawa sa AI..." style="margin-top:6px;">
+      <div id="aiImagePreviewBox" style="display:none; text-align:center; margin-top:8px; background:var(--bg-input); padding:10px; border-radius:12px;">
+        <img id="aiGeneratedPreviewImg" src="" style="max-width:100%; max-height:240px; border-radius:10px;">
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button type="button" id="generateAiImgBtn" onclick="generateAiImagePreview()" style="flex:1; background:#8e24aa; color:#fff; border:none; padding:10px; border-radius:10px; font-weight:700; cursor:pointer;">
+          ✨ Generate
+        </button>
+        <button type="button" id="sendAiImgBtn" onclick="sendGeneratedAiImage()" style="display:none; flex:1; background:#00a884; color:#fff; border:none; padding:10px; border-radius:10px; font-weight:700; cursor:pointer;">
+          📤 Send to Chat
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div class="login-overlay" id="createGroupOverlay" style="display:none; z-index:9660;" onclick="closeCreateGroupModal()">
     <div class="login-card" style="max-width:400px; width:92%; max-height:85vh; overflow-y:auto;" onclick="event.stopPropagation()">
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
@@ -375,7 +438,8 @@
           <span id="headerStatus" style="display:none;"></span>
         </div>
       </div>
-      <div style="display:flex; align-items:center; gap:6px;">
+      <div style="display:flex; align-items:center; gap:5px;">
+        <button type="button" class="call-icon-btn" onclick="openSearchGalleryModal()" title="Search Messages & Shared Media" style="font-size:16px;">🔍</button>
         <button type="button" class="call-icon-btn" id="groupManageHeaderBtn" onclick="openGroupManageModal()" title="Group Admin & Members" style="font-size:17px;">🛡️</button>
         <div class="call-header-btns" id="privateCallBtns" style="display:none;">
           <button type="button" class="call-icon-btn" id="audioCallHeaderBtn" onclick="startCall('audio')" title="Voice Call">📞</button>
@@ -442,9 +506,11 @@
     </div>
 
     <form class="input-bar" id="chatForm" style="position:relative; z-index:5;">
-      <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 8px;">📷</button>
-      <button type="button" class="call-icon-btn" id="openPolisherBtn" onclick="toggleTonePolisherBar()" title="AI Tone & Grammar Polisher" style="font-size:18px; padding:6px 8px;">✨</button>
-      <input type="text" id="messageInput" placeholder="Aa (o mag-type ng @ai para magtanong)" autocomplete="off">
+      <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:18px; padding:5px 6px;">📷</button>
+      <button type="button" class="call-icon-btn" onclick="openAiImageGenModal()" title="AI Image / Sticker Generator" style="font-size:17px; padding:5px 6px;">🎨</button>
+      <button type="button" class="call-icon-btn" onclick="openCreatePollModal()" title="Create Live Poll" style="font-size:17px; padding:5px 6px;">📊</button>
+      <button type="button" class="call-icon-btn" id="openPolisherBtn" onclick="toggleTonePolisherBar()" title="AI Tone & Grammar Polisher" style="font-size:17px; padding:5px 6px;">✨</button>
+      <input type="text" id="messageInput" placeholder="Aa (o mag-type ng @ai)" autocomplete="off">
       <button type="submit" class="send-btn">Send</button>
     </form>
   </div>
@@ -455,6 +521,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=86"></script>
+  <script src="app.js?v=87"></script>
 </body>
 </html>

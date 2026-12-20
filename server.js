@@ -55,6 +55,13 @@ const messageSchema = new mongoose.Schema({
   receiverId: { type: String, default: 'global' },
   text: { type: String, default: '' },
   image: { type: String, default: '' },
+  poll: {
+    question: { type: String, default: '' },
+    options: [{
+      text: { type: String, default: '' },
+      voters: [{ type: String }]
+    }]
+  },
   replyTo: {
     msgId: { type: String, default: '' },
     senderName: { type: String, default: '' },
@@ -273,6 +280,7 @@ function normalizeMessage(doc, emailToIdMap = {}) {
     receiverId: String(resolvedReceiverId),
     text: m.text || m.message || m.content || '',
     image: m.image || '',
+    poll: (m.poll && m.poll.question && Array.isArray(m.poll.options) && m.poll.options.length > 0) ? m.poll : null,
     replyTo: m.replyTo && m.replyTo.text ? m.replyTo : null,
     pinned: Boolean(m.pinned),
     seenBy: Array.isArray(m.seenBy) ? m.seenBy : [],
@@ -684,8 +692,8 @@ app.post('/api/chat-relation', async (req, res) => {
       if (parts.length === 2) {
         const [id1, id2] = parts;
         await Message.deleteMany({
-          $or: [
-            { room: { $in: [`${id1}_${id2}`, `${id2}_${id1}`] } },
+          \$or: [
+            { room: { \$in: [`${id1}_${id2}`, `${id2}_${id1}`] } },
             { senderId: id1, receiverId: id2 },
             { senderId: id2, receiverId: id1 }
           ]
@@ -769,6 +777,84 @@ Return ONLY a valid JSON object (no markdown, no backticks) with these exact key
   } catch (err) {
     console.error('AI Theme Error:', err.message);
     res.json({ useLocalFallback: true });
+  }
+});
+
+app.post('/api/ai-generate-image', async (req, res) => {
+  try {
+    const { prompt, style } = req.body;
+    if (!prompt) return res.status(400).json({ error: 'Missing prompt' });
+
+    const isSticker = style === 'sticker';
+    const svgPrompt = `You are an expert vector illustrator. Create a vibrant, detailed, expressive 512x512 SVG illustration for this chat ${isSticker ? 'sticker (with a thick white die-cut sticker outline and bold cartoon style)' : 'artwork (with rich background gradients, lighting, and layered shapes)'}: "${prompt}".
+Rules:
+- Return ONLY raw valid <svg xmlns="http://w3.org" viewBox="0 0 512 512" width="512" height="512">...</svg> code.
+- No markdown, no backticks, no explanations.
+- Use rich SVG gradients, paths, circles, polygons, and expressive details.`;
+
+    const rawSvg = await callGeminiText(svgPrompt);
+    let cleanSvg = (rawSvg || '').replace(/```xml|```svg|```/gi, '').trim();
+    const svgStart = cleanSvg.indexOf('<svg');
+    const svgEnd = cleanSvg.lastIndexOf('</svg>');
+
+    if (svgStart !== -1 && svgEnd !== -1) {
+      cleanSvg = cleanSvg.slice(svgStart, svgEnd + 6);
+    } else {
+      const safeLabel = prompt.replace(/[<>&"']/g, '').slice(0, 26);
+      cleanSvg = `<svg xmlns="http://w3.org" viewBox="0 0 512 512" width="512" height="512">
+        <defs>
+          <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#6a11cb"/>
+            <stop offset="100%" stop-color="#2575fc"/>
+          </linearGradient>
+        </defs>
+        <rect width="512" height="512" rx="${isSticker ? '120' : '36'}" fill="url(#g1)" stroke="#ffffff" stroke-width="${isSticker ? '16' : '0'}"/>
+        <text x="256" y="235" font-size="110" text-anchor="middle">🎨</text>
+        <text x="256" y="325" font-family="sans-serif" font-size="28" font-weight="bold" fill="#ffffff" text-anchor="middle">${safeLabel}</text>
+      </svg>`;
+    }
+
+    const svgDataUrl = 'data:image/svg+xml;base64,' + Buffer.from(cleanSvg, 'utf8').toString('base64');
+    res.json({ imageDataUrl: svgDataUrl });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/polls/vote', async (req, res) => {
+  try {
+    const { messageId, optionIndex, userId } = req.body;
+    if (!messageId || optionIndex === undefined || !userId) {
+      return res.status(400).json({ error: 'Missing poll vote fields' });
+    }
+
+    const msg = await Message.findById(messageId);
+    if (!msg || !msg.poll || !Array.isArray(msg.poll.options)) {
+      return res.status(404).json({ error: 'Poll not found' });
+    }
+
+    const uid = String(userId);
+    const idx = Number(optionIndex);
+    if (idx < 0 || idx >= msg.poll.options.length) {
+      return res.status(400).json({ error: 'Invalid option' });
+    }
+
+    const alreadyVotedThis = (msg.poll.options[idx].voters || []).map(String).includes(uid);
+    msg.poll.options.forEach((opt) => {
+      opt.voters = (opt.voters || []).filter((v) => String(v) !== uid);
+    });
+    if (!alreadyVotedThis) {
+      msg.poll.options[idx].voters.push(uid);
+    }
+
+    msg.markModified('poll');
+    await msg.save();
+
+    const normalized = normalizeMessage(msg);
+    io.emit('poll-updated', { messageId: String(msg._id), room: msg.room, poll: normalized.poll });
+    res.json(normalized.poll);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -1055,8 +1141,9 @@ async function validateGroupSendPermission(room, senderId) {
 
 app.post('/api/messages', async (req, res) => {
   try {
-    const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = req.body;
-    if (!senderId || (!text && !image)) return res.status(400).json({ error: 'Missing content' });
+    const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, poll, replyTo } = req.body;
+    const hasPoll = poll && poll.question && Array.isArray(poll.options) && poll.options.length >= 2;
+    if (!senderId || (!text && !image && !hasPoll)) return res.status(400).json({ error: 'Missing content' });
 
     const isGroup = !receiverId || isGroupRoom(receiverId);
     const room = isGroup ? (receiverId || 'global') : getPrivateRoom(senderId, receiverId);
@@ -1086,6 +1173,13 @@ app.post('/api/messages', async (req, res) => {
       }
     }
 
+    const cleanPoll = hasPoll
+      ? {
+          question: String(poll.question).trim(),
+          options: poll.options.map((o) => ({ text: String(o.text || o).trim(), voters: [] })).filter((o) => o.text)
+        }
+      : undefined;
+
     const saved = await Message.create({
       msgId: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       room,
@@ -1094,8 +1188,9 @@ app.post('/api/messages', async (req, res) => {
       senderAvatar: senderAvatar || '',
       senderColor: senderColor || '#0084ff',
       receiverId: isGroup ? String(room) : String(receiverId),
-      text: text ? String(text) : '',
+      text: text ? String(text) : (cleanPoll ? `📊 Poll: ${cleanPoll.question}` : ''),
       image: image ? String(image) : '',
+      poll: cleanPoll,
       replyTo: replyTo && replyTo.text ? replyTo : undefined,
       seenBy: [String(senderId)],
       reactions: []
@@ -1105,10 +1200,12 @@ app.post('/api/messages', async (req, res) => {
     io.emit('new-message', normalized);
     res.json(normalized);
 
-    if (text) {
+    if (text && !cleanPoll) {
       handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGroup, replyTo);
     }
-    handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGroup);
+    if (!cleanPoll) {
+      handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGroup);
+    }
   } catch (err) {
     console.error('POST /api/messages error:', err.message);
     res.status(500).json({ error: err.message });
@@ -1134,12 +1231,12 @@ app.get('/api/messages/:room', async (req, res) => {
         ]
       }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
     }
 
     if (String(roomParam).startsWith('group_')) {
       const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(400).lean();
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
     }
 
     const parts = roomParam.split('_');
@@ -1180,11 +1277,11 @@ app.get('/api/messages/:room', async (req, res) => {
         .limit(500)
         .lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
     }
 
     const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
-    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
+    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
   } catch (err) {
     console.error('Load messages error:', err.message);
     res.status(500).json([]);

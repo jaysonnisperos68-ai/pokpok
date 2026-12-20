@@ -123,7 +123,7 @@ function startSilentRealtimeSync() {
           document.getElementById(`typing-${msg.senderId}`)?.remove();
           appendMessageToUI(msg);
           addedNew = true;
-          if (String(msg.senderId) !== String(currentUser._id) && msg.text) {
+          if (String(msg.senderId) !== String(currentUser._id) && msg.text && !msg.poll) {
             latestIncomingMsg = msg;
           }
         }
@@ -368,6 +368,344 @@ const messageDataStore = {};
 let longPressTimer = null;
 let justLongPressed = false;
 let isPolishingDraft = false;
+let currentSearchGalleryTab = 'search';
+let currentAiGenStyle = 'art';
+let generatedAiImagePngUrl = '';
+
+function openCreatePollModal() {
+  const modal = document.getElementById('createPollOverlay');
+  if (!modal) return;
+  document.getElementById('pollQuestionInput').value = '';
+  document.querySelectorAll('.poll-option-input').forEach((inp) => (inp.value = ''));
+  modal.style.display = 'flex';
+}
+
+function closeCreatePollModal() {
+  const modal = document.getElementById('createPollOverlay');
+  if (modal) modal.style.display = 'none';
+}
+
+async function submitCreatePoll() {
+  const question = (document.getElementById('pollQuestionInput')?.value || '').trim();
+  const options = Array.from(document.querySelectorAll('.poll-option-input'))
+    .map((inp) => inp.value.trim())
+    .filter(Boolean);
+
+  if (!question || options.length < 2) {
+    alert('Maglagay ng tanong at kahit 2 options para sa poll.');
+    return;
+  }
+
+  closeCreatePollModal();
+  const payload = {
+    senderId: String(currentUser._id),
+    senderName: currentUser.name,
+    senderAvatar: currentUser.avatar || '',
+    senderColor: currentUser.color || '#0084ff',
+    receiverId: String(activeChat.id),
+    text: `📊 Poll: ${question}`,
+    poll: {
+      question,
+      options: options.map((opt) => ({ text: opt, voters: [] }))
+    }
+  };
+
+  try {
+    const res = await fetch('/api/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.status === 403) {
+      const errData = await res.json();
+      alert(errData.error || 'Action not allowed.');
+    }
+  } catch (e) {
+    alert('Hindi naipadala ang poll.');
+  }
+}
+
+async function voteOnPoll(e, msgId, optionIndex) {
+  e.stopPropagation();
+  if (justLongPressed || !msgId || !currentUser) return;
+  try {
+    const res = await fetch('/api/polls/vote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messageId: msgId,
+        optionIndex,
+        userId: String(currentUser._id)
+      })
+    });
+    if (res.ok) {
+      const updatedPoll = await res.json();
+      updatePollBubbleUI(msgId, updatedPoll);
+    }
+  } catch (err) {}
+}
+
+function renderPollHtml(msgId, poll) {
+  if (!poll || !poll.question || !Array.isArray(poll.options)) return '';
+  const myId = String(currentUser._id);
+  const totalVotes = poll.options.reduce((sum, opt) => sum + (opt.voters ? opt.voters.length : 0), 0);
+
+  const optionsHtml = poll.options.map((opt, idx) => {
+    const voters = (opt.voters || []).map(String);
+    const count = voters.length;
+    const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+    const isSelected = voters.includes(myId);
+
+    return `
+      <button type="button" onclick="voteOnPoll(event, '${msgId}', ${idx})" style="position:relative; width:100%; text-align:left; background:rgba(0,0,0,0.22); border:${isSelected ? '2px solid #76ff03' : '1px solid rgba(255,255,255,0.22)'}; border-radius:10px; padding:8px 10px; color:inherit; cursor:pointer; overflow:hidden; margin-top:6px;">
+        <div style="position:absolute; top:0; left:0; bottom:0; width:${pct}%; background:${isSelected ? 'rgba(118,255,3,0.28)' : 'rgba(255,255,255,0.16)'}; transition:width 0.25s ease; pointer-events:none;"></div>
+        <div style="position:relative; z-index:2; display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12.5px; font-weight:600;">
+          <span>${isSelected ? '✅ ' : ''}${opt.text.replace(/</g, '&lt;')}</span>
+          <span style="font-size:11px; opacity:0.9;">${count} (${pct}%)</span>
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  return `
+    <div id="poll-box-${msgId}" style="min-width:225px; max-width:265px;">
+      <div style="font-size:11px; font-weight:800; opacity:0.85; letter-spacing:0.4px; margin-bottom:2px;">📊 LIVE POLL</div>
+      <div style="font-size:14px; font-weight:700; margin-bottom:4px;">${poll.question.replace(/</g, '&lt;')}</div>
+      ${optionsHtml}
+      <div style="font-size:10.5px; opacity:0.8; margin-top:6px; text-align:right;">${totalVotes} total vote${totalVotes === 1 ? '' : 's'} • Tap to vote</div>
+    </div>
+  `;
+}
+
+function updatePollBubbleUI(msgId, poll) {
+  if (messageDataStore[msgId]) messageDataStore[msgId].poll = poll;
+  const box = document.getElementById(`poll-box-${msgId}`);
+  if (box) {
+    box.outerHTML = renderPollHtml(msgId, poll);
+  }
+}
+
+socket.on('poll-updated', ({ messageId, poll }) => {
+  if (messageId && poll) updatePollBubbleUI(messageId, poll);
+});
+
+function openSearchGalleryModal() {
+  const modal = document.getElementById('searchGalleryOverlay');
+  if (!modal) return;
+  document.getElementById('chatKeywordSearchInput').value = '';
+  modal.style.display = 'flex';
+  switchSearchGalleryTab('search');
+}
+
+function closeSearchGalleryModal() {
+  const modal = document.getElementById('searchGalleryOverlay');
+  if (modal) modal.style.display = 'none';
+}
+
+function switchSearchGalleryTab(tab) {
+  currentSearchGalleryTab = tab;
+  const tabs = { search: 'sgTabSearch', photos: 'sgTabPhotos', links: 'sgTabLinks' };
+  Object.entries(tabs).forEach(([key, elId]) => {
+    const btn = document.getElementById(elId);
+    if (!btn) return;
+    btn.style.background = key === tab ? '#0084ff' : 'var(--bg-input)';
+    btn.style.color = key === tab ? '#fff' : 'var(--text-main)';
+  });
+
+  const searchWrap = document.getElementById('sgSearchInputWrap');
+  if (searchWrap) searchWrap.style.display = tab === 'search' ? 'block' : 'none';
+
+  const body = document.getElementById('sgResultsBody');
+  const msgs = Object.values(messageDataStore);
+
+  if (tab === 'search') {
+    filterChatSearchResults(document.getElementById('chatKeywordSearchInput')?.value || '');
+  } else if (tab === 'photos') {
+    const photos = msgs.filter((m) => m.image);
+    if (!photos.length) {
+      body.innerHTML = '<p style="text-align:center; font-size:13px; color:var(--text-sub); padding:20px;">Walang shared photos sa chat na ito.</p>';
+      return;
+    }
+    body.innerHTML = `<div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
+      ${photos.map((m) => `<img src="${m.image}" onclick="closeSearchGalleryModal(); openChatPhotoModal('${m.image}')" style="width:100%; height:95px; object-fit:cover; border-radius:8px; cursor:zoom-in;">`).join('')}
+    </div>`;
+  } else if (tab === 'links') {
+    const linkItems = [];
+    msgs.forEach((m) => {
+      const matches = (m.text || '').match(/https?:\/\/[^\s]+/gi);
+      if (matches) {
+        matches.forEach((u) => linkItems.push({ url: u, senderName: m.senderName, msgId: m._id }));
+      }
+    });
+    if (!linkItems.length) {
+      body.innerHTML = '<p style="text-align:center; font-size:13px; color:var(--text-sub); padding:20px;">Walang shared links sa chat na ito.</p>';
+      return;
+    }
+    body.innerHTML = `<div style="display:flex; flex-direction:column; gap:6px;">
+      ${linkItems.map((item) => `
+        <a href="${item.url}" target="_blank" rel="noopener noreferrer" style="display:block; padding:8px 10px; background:var(--bg-input); border-radius:10px; text-decoration:none; color:var(--text-main);">
+          <div style="font-size:11px; color:#0084ff; font-weight:700;">${(item.senderName || 'User').replace(/</g, '&lt;')}</div>
+          <div style="font-size:12.5px; word-break:break-all; margin-top:2px;">🔗 ${item.url}</div>
+        </a>
+      `).join('')}
+    </div>`;
+  }
+}
+
+function filterChatSearchResults(keyword) {
+  const body = document.getElementById('sgResultsBody');
+  if (!body) return;
+  const q = (keyword || '').trim().toLowerCase();
+  const msgs = Object.values(messageDataStore).filter((m) => m.text);
+
+  if (!q) {
+    body.innerHTML = `<p style="text-align:center; font-size:12.5px; color:var(--text-sub); padding:18px;">May ${msgs.length} text messages sa chat na ito. Mag-type ng keyword sa itaas.</p>`;
+    return;
+  }
+
+  const hits = msgs.filter((m) => m.text.toLowerCase().includes(q));
+  if (!hits.length) {
+    body.innerHTML = '<p style="text-align:center; font-size:13px; color:var(--text-sub); padding:18px;">Walang nahanap na tugma.</p>';
+    return;
+  }
+
+  body.innerHTML = `<div style="display:flex; flex-direction:column; gap:6px;">
+    ${hits.map((m) => `
+      <button type="button" onclick="jumpToSearchedMessage('${m._id}')" style="text-align:left; padding:8px 10px; background:var(--bg-input); border:none; border-radius:10px; color:var(--text-main); cursor:pointer;">
+        <div style="display:flex; justify-content:space-between; font-size:11px; color:#0084ff; font-weight:700;">
+          <span>${(m.senderName || 'User').replace(/</g, '&lt;')}</span>
+          <span style="color:var(--text-sub); font-weight:400;">${formatMessageTime(m.createdAt)}</span>
+        </div>
+        <div style="font-size:13px; margin-top:2px;">${m.text.replace(/</g, '&lt;')}</div>
+      </button>
+    `).join('')}
+  </div>`;
+}
+
+function jumpToSearchedMessage(msgId) {
+  closeSearchGalleryModal();
+  const row = document.getElementById(`msg-row-${msgId}`);
+  if (row) {
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    row.style.outline = '2px solid #0084ff';
+    row.style.borderRadius = '14px';
+    setTimeout(() => { row.style.outline = 'none'; }, 2000);
+  }
+}
+
+function openAiImageGenModal() {
+  const modal = document.getElementById('aiImageGenOverlay');
+  if (!modal) return;
+  document.getElementById('aiImagePromptInput').value = '';
+  document.getElementById('aiImagePreviewBox').style.display = 'none';
+  document.getElementById('sendAiImgBtn').style.display = 'none';
+  generatedAiImagePngUrl = '';
+  setAiGenStyle('art');
+  modal.style.display = 'flex';
+}
+
+function closeAiImageGenModal() {
+  const modal = document.getElementById('aiImageGenOverlay');
+  if (modal) modal.style.display = 'none';
+}
+
+function setAiGenStyle(style) {
+  currentAiGenStyle = style;
+  const artBtn = document.getElementById('aiGenStyleArt');
+  const stBtn = document.getElementById('aiGenStyleSticker');
+  if (artBtn) {
+    artBtn.style.background = style === 'art' ? '#0084ff' : 'var(--bg-input)';
+    artBtn.style.color = style === 'art' ? '#fff' : 'var(--text-main)';
+  }
+  if (stBtn) {
+    stBtn.style.background = style === 'sticker' ? '#0084ff' : 'var(--bg-input)';
+    stBtn.style.color = style === 'sticker' ? '#fff' : 'var(--text-main)';
+  }
+}
+
+function convertSvgUrlToPngDataUrl(svgDataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      canvas.getContext('2d').drawImage(img, 0, 0, 512, 512);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(svgDataUrl);
+    img.src = svgDataUrl;
+  });
+}
+
+async function generateAiImagePreview() {
+  const prompt = (document.getElementById('aiImagePromptInput')?.value || '').trim();
+  if (!prompt) {
+    alert('Mag-type muna ng description para iguhit ng AI.');
+    return;
+  }
+
+  const genBtn = document.getElementById('generateAiImgBtn');
+  if (genBtn) {
+    genBtn.textContent = '✨ Drawing...';
+    genBtn.disabled = true;
+  }
+
+  try {
+    const res = await fetch('/api/ai-generate-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, style: currentAiGenStyle })
+    });
+    const data = await res.json();
+    if (res.ok && data.imageDataUrl) {
+      const pngUrl = await convertSvgUrlToPngDataUrl(data.imageDataUrl);
+      generatedAiImagePngUrl = pngUrl;
+      document.getElementById('aiGeneratedPreviewImg').src = pngUrl;
+      document.getElementById('aiImagePreviewBox').style.display = 'block';
+      document.getElementById('sendAiImgBtn').style.display = 'block';
+    } else {
+      alert('Hindi nagawa ang AI image.');
+    }
+  } catch (e) {
+    alert('Error sa pag-generate ng AI image.');
+  } finally {
+    if (genBtn) {
+      genBtn.textContent = '✨ Generate';
+      genBtn.disabled = false;
+    }
+  }
+}
+
+async function sendGeneratedAiImage() {
+  if (!generatedAiImagePngUrl) return;
+  const imgToSend = generatedAiImagePngUrl;
+  closeAiImageGenModal();
+
+  const payload = {
+    senderId: String(currentUser._id),
+    senderName: currentUser.name,
+    senderAvatar: currentUser.avatar || '',
+    senderColor: currentUser.color || '#0084ff',
+    receiverId: String(activeChat.id),
+    text: '',
+    image: imgToSend
+  };
+
+  try {
+    const res = await fetch('/api/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.status === 403) {
+      const errData = await res.json();
+      alert(errData.error || 'Action not allowed.');
+    }
+  } catch (e) {
+    socket.emit('send-message', payload);
+  }
+}
 
 function openCreateGroupModal() {
   const modal = document.getElementById('createGroupOverlay');
@@ -1092,6 +1430,7 @@ socket.on('chat-relation-updated', (updated) => {
 
 async function openChat(id, name, avatar, color, statusText) {
   activeChat = { id: String(id), name, avatar, color };
+  Object.keys(messageDataStore).forEach((k) => delete messageDataStore[k]);
   cancelReplyQuote();
   hideSmartReplies();
   toggleTonePolisherBar(false);
@@ -1410,8 +1749,11 @@ function appendMessageToUI(msg) {
       }).join('')}</div>`
     : '';
 
-  const safeText = (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const firstUrlMatch = (msg.text || '').match(/(https?:\/\/[^\s]+)/i);
+  const hasPoll = Boolean(msg.poll && msg.poll.question && Array.isArray(msg.poll.options));
+  const pollHtml = hasPoll ? renderPollHtml(msgId, msg.poll) : '';
+
+  const safeText = hasPoll ? '' : (msg.text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const firstUrlMatch = hasPoll ? null : (msg.text || '').match(/(https?:\/\/[^\s]+)/i);
   const linkedTextHtml = formatTextWithLinks(safeText, Boolean(firstUrlMatch));
   const textBoxId = `msg-txt-${msgId}`;
   const textSpanHtml = `<div id="${textBoxId}" style="${linkedTextHtml ? 'margin-bottom:' + (firstUrlMatch ? '8px;' : '0;') : 'display:none;'}">${linkedTextHtml}</div>`;
@@ -1427,7 +1769,7 @@ function appendMessageToUI(msg) {
 
   const grp = getActiveGroupObj();
   const isGroupAdmin = grp && (grp.admins || []).map(String).includes(String(currentUser._id));
-  const editItem = isMe
+  const editItem = (isMe && !hasPoll)
     ? `<button type="button" onclick="editMessagePrompt('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">✏️ Edit</button>`
     : '';
   const deleteItem = (isMe || isGroupAdmin)
@@ -1462,7 +1804,7 @@ function appendMessageToUI(msg) {
         ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
         oncontextmenu="event.preventDefault(); showEmojiPickerAndActionSheet('${msgId}', this);"
-        style="cursor:pointer;">${replyQuoteHtml}${imageHtml}${textSpanHtml}${linkCardSlot}${translationSlot}</div>
+        style="cursor:pointer;">${replyQuoteHtml}${pollHtml}${imageHtml}${textSpanHtml}${linkCardSlot}${translationSlot}</div>
       <span style="font-size:10px; opacity:0.65; color:var(--text-sub); white-space:nowrap; align-self:flex-end; margin-bottom:2px;">${formatMessageTime(msg.createdAt)}</span>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
@@ -2652,7 +2994,7 @@ socket.on('new-message', async (msg) => {
       if (isGroupMsg || currentRoomRelation.status === 'accepted') {
         socket.emit('mark-seen', { room: getRoomId(activeChat.id), userId: currentUser._id });
       }
-      if (msg.text) {
+      if (msg.text && !msg.poll) {
         loadAndRenderSmartReplies(msg.text, msg.senderName);
       }
     }
@@ -2663,6 +3005,7 @@ socket.on('new-message', async (msg) => {
 });
 
 socket.on('message-deleted', ({ messageId }) => {
+  delete messageDataStore[messageId];
   document.getElementById(`msg-row-${messageId}`)?.remove();
 });
 
