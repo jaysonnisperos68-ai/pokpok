@@ -1,5 +1,4 @@
 (function () {
-  // Inject CSS for Privacy Blur, Stories Strip & Game Cards
   if (!document.getElementById('featuresV34Styles')) {
     const st = document.createElement('style');
     st.id = 'featuresV34Styles';
@@ -87,7 +86,6 @@
     const root = document.createElement('div');
     root.id = 'v34ModalsRoot';
     root.innerHTML = `
-      <!-- 1. AI Catch-Up Modal -->
       <div class="login-overlay" id="aiCatchupOverlay" style="display:none; z-index:9760;" onclick="this.style.display='none'">
         <div class="login-card" style="max-width:430px; width:92%;" onclick="event.stopPropagation()">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
@@ -98,7 +96,6 @@
         </div>
       </div>
 
-      <!-- 2A. Create Story Modal -->
       <div class="login-overlay" id="createStoryOverlay" style="display:none; z-index:9765;" onclick="this.style.display='none'">
         <div class="login-card" style="max-width:400px; width:92%;" onclick="event.stopPropagation()">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
@@ -111,7 +108,6 @@
         </div>
       </div>
 
-      <!-- 2B. Story Viewer Modal -->
       <div class="login-overlay" id="viewStoryOverlay" style="display:none; z-index:9770;" onclick="this.style.display='none'">
         <div class="login-card" style="max-width:400px; width:92%; background:#111827; color:#fff;" onclick="event.stopPropagation()">
           <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -131,7 +127,6 @@
         </div>
       </div>
 
-      <!-- 3. Mini Games Picker Modal -->
       <div class="login-overlay" id="miniGamesOverlay" style="display:none; z-index:9775;" onclick="this.style.display='none'">
         <div class="login-card" style="max-width:360px; width:90%;" onclick="event.stopPropagation()">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
@@ -143,7 +138,6 @@
         </div>
       </div>
 
-      <!-- 4. Scheduled Messages Modal -->
       <div class="login-overlay" id="scheduleMsgOverlay" style="display:none; z-index:9780;" onclick="this.style.display='none'">
         <div class="login-card" style="max-width:400px; width:92%; max-height:85vh; overflow-y:auto;" onclick="event.stopPropagation()">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(128,128,128,0.2); padding-bottom:10px;">
@@ -160,7 +154,6 @@
         </div>
       </div>
 
-      <!-- 5. Secret Chat PIN Lock Modal -->
       <div class="login-overlay" id="pinLockOverlay" style="display:none; z-index:9850;">
         <div class="login-card" style="max-width:340px; width:88%; text-align:center;">
           <h3 id="pinLockModalTitle" style="font-size:17px;">🔒 Locked Private Chat</h3>
@@ -179,7 +172,6 @@
   function injectToolbarButtons() {
     ensureV34Modals();
 
-    // Header buttons: AI Catch-Up, Privacy Blur, Secret PIN Lock
     const searchBtn = document.querySelector('button[onclick="openSearchGalleryModal()"]');
     if (searchBtn && !document.getElementById('aiCatchupHeaderBtn')) {
       const wrap = searchBtn.parentElement;
@@ -219,7 +211,6 @@
       wrap.insertBefore(pinBtn, searchBtn);
     }
 
-    // Input bar buttons: Mini Games & Scheduled Messages
     const pollBtn = document.querySelector('button[onclick="openCreatePollModal()"]');
     if (pollBtn && !document.getElementById('miniGamesInputBtn')) {
       const form = pollBtn.parentElement;
@@ -249,7 +240,6 @@
       form.insertBefore(schedBtn, pollBtn);
     }
 
-    // Stories strip above chat-list
     const chatList = document.querySelector('.chat-list');
     if (chatList && !document.getElementById('storiesStripBar')) {
       const strip = document.createElement('div');
@@ -260,7 +250,6 @@
     }
   }
 
-  // 1. AI Chat Summary & Catch-Up
   window.openAiCatchupModal = async function () {
     ensureV34Modals();
     const ov = document.getElementById('aiCatchupOverlay');
@@ -282,7 +271,6 @@
     }
   };
 
-  // 2. 24-Hour Stories / My Day
   window.loadStoriesStrip = async function () {
     const strip = document.getElementById('storiesStripBar');
     if (!strip) return;
@@ -407,7 +395,6 @@
 
   socket.on('stories-updated', () => loadStoriesStrip());
 
-  // 3. Mini Chat Games (Tic-Tac-Toe & RPS)
   window.launchChatGame = async function (gameType) {
     document.getElementById('miniGamesOverlay').style.display = 'none';
     await fetch('/api/games/create', {
@@ -508,7 +495,6 @@
     if (messageId && gameData) renderGameCardInsideBubble(messageId, gameData);
   });
 
-  // 4. Scheduled Messages (Send Later)
   window.openScheduleMessageModal = async function () {
     ensureV34Modals();
     const draft = (document.getElementById('messageInput')?.value || '').trim();
@@ -577,7 +563,6 @@
 
   socket.on('scheduled-delivered', () => loadPendingScheduledList());
 
-  // 5. Secret Chat 4-Digit PIN Lock
   function getPinMap() {
     try { return JSON.parse(localStorage.getItem('chatPinLocks') || '{}'); } catch (e) { return {}; }
   }
