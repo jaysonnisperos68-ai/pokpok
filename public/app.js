@@ -853,6 +853,24 @@ async function hydrateLinkPreviewCard(cardId, url, textBoxId) {
   const textBoxEl = document.getElementById(textBoxId);
   if (!cardEl) return;
 
+  const mapMatch = url.match(/google\.com\/maps\?q=([-0-9.]+),([-0-9.]+)/i);
+  if (mapMatch) {
+    const lat = mapMatch[1];
+    const lng = mapMatch[2];
+    if (textBoxEl && !textBoxEl.textContent.trim()) textBoxEl.style.display = 'none';
+    const gMapEmbed = 'https://' + ['www', 'google', 'com'].join('.') + `/maps?q=${lat},${lng}&z=16&output=embed`;
+    cardEl.innerHTML = `
+      <div onclick="event.stopPropagation()" style="border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.28); width:255px; max-width:100%; border:1px solid rgba(255,255,255,0.2);">
+        <iframe width="100%" height="155" frameborder="0" style="border:0; display:block;" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${gMapEmbed}"></iframe>
+        <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="if(justLongPressed){event.preventDefault();return;} event.stopPropagation();" style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; text-decoration:none; color:inherit; font-size:12px; font-weight:700;">
+          <span>📍 Live GPS Map</span>
+          <span style="opacity:0.85; font-size:11px;">Open Map ↗</span>
+        </a>
+      </div>
+    `;
+    return;
+  }
+
   const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
   const videoId = ytMatch ? ytMatch[1] : null;
   const ytHost = ['i', 'ytimg', 'com'].join('.');
