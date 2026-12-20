@@ -86,32 +86,43 @@ function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
 
+let lastGeminiErrorReason = '';
+
 async function callGeminiText(promptText) {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
-    console.error('GEMINI_API_KEY is missing in environment variables!');
+    lastGeminiErrorReason = 'Missing GEMINI_API_KEY';
     return null;
   }
-  try {
-    const gemHost = ['generativelanguage', 'googleapis', 'com'].join('.');
-    const url = 'https://' + gemHost + '/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: promptText }] }]
-      })
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      console.error('Gemini API HTTP Error:', response.status, JSON.stringify(data));
-      return null;
+  const gemHost = ['generativelanguage', 'googleapis', 'com'].join('.');
+  const models = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest'];
+
+  for (const model of models) {
+    try {
+      const url = 'https://' + gemHost + '/v1beta/models/' + model + ':generateContent?key=' + apiKey;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }]
+        })
+      });
+      const data = await response.json();
+      if (response.ok) {
+        const out = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (out) {
+          lastGeminiErrorReason = '';
+          return out;
+        }
+      } else {
+        lastGeminiErrorReason = `${model}: ${data?.error?.message || response.status}`;
+        console.error('Gemini API HTTP Error:', lastGeminiErrorReason);
+      }
+    } catch (e) {
+      lastGeminiErrorReason = e.message;
     }
-    return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
-  } catch (e) {
-    console.error('Gemini API call failed:', e.message);
-    return null;
   }
+  return null;
 }
 
 async function getOrInitRelation(room, senderId = '', receiverId = '') {
@@ -501,7 +512,7 @@ async function handleAiMentionIfPresent(text, room, senderId, senderName, receiv
   const cleanQuestion = text.replace(/@ai\b/gi, '').trim() || 'Kumusta!';
   const aiPrompt = `You are 🤖 Gemini AI, a friendly, witty, and helpful assistant inside a Messenger chat app in the Philippines. ${senderName} asked: "${cleanQuestion}". Reply naturally in concise Taglish (2 to 4 sentences max).`;
   const aiReply = await callGeminiText(aiPrompt);
-  const finalReply = aiReply || `🤖 Hi ${senderName}! Subukan ninyo sa Tagaytay, Antipolo overlooking cafes, o Intramuros & Binondo food trip! (Check GEMINI_API_KEY in Render if live AI is offline.)`;
+  const finalReply = aiReply || `⚠️ Gemini AI Error (${lastGeminiErrorReason || 'Offline'}) — I-check ang GEMINI_API_KEY sa Render Environment settings.`;
 
   const aiSaved = await Message.create({
     msgId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
