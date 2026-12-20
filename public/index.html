@@ -140,32 +140,36 @@
   </div>
 
   <div id="mediaActionSheetOverlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:9750; align-items:flex-end; justify-content:center;" onclick="closeMediaActionSheet()">
-    <div onclick="event.stopPropagation()" style="width:100%; max-width:480px; background:#242526; color:#e4e6eb; border-top-left-radius:20px; border-top-right-radius:20px; padding:14px 12px 22px; box-shadow:0 -8px 28px rgba(0,0,0,0.55);">
+    <div onclick="event.stopPropagation()" style="width:100%; max-width:500px; background:#242526; color:#e4e6eb; border-top-left-radius:20px; border-top-right-radius:20px; padding:14px 10px 22px; box-shadow:0 -8px 28px rgba(0,0,0,0.55);">
       <div style="width:38px; height:4px; background:rgba(255,255,255,0.28); border-radius:4px; margin:0 auto 14px;"></div>
-      <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:4px; text-align:center;">
-        <button type="button" onclick="handleMediaSheetAction('reply')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 2px;">
-          <span style="font-size:21px;">↩️</span>
-          <span style="font-size:11.5px; font-weight:500;">Reply</span>
+      <div style="display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; text-align:center;">
+        <button type="button" onclick="handleMediaSheetAction('reply')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 1px;">
+          <span style="font-size:20px;">↩️</span>
+          <span style="font-size:10.5px; font-weight:500;">Reply</span>
         </button>
-        <button type="button" onclick="handleMediaSheetAction('forward')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 2px;">
-          <span style="font-size:21px;">↪️</span>
-          <span style="font-size:11.5px; font-weight:500;">Forward</span>
+        <button type="button" onclick="handleMediaSheetAction('translate')" style="background:none; border:none; color:#38bdf8; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 1px;">
+          <span style="font-size:20px;">🌐</span>
+          <span style="font-size:10.5px; font-weight:600;">Translate</span>
         </button>
-        <button type="button" onclick="handleMediaSheetAction('save')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 2px;">
-          <span style="font-size:21px;">⬇️</span>
-          <span style="font-size:11.5px; font-weight:500;">Save</span>
+        <button type="button" onclick="handleMediaSheetAction('forward')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 1px;">
+          <span style="font-size:20px;">↪️</span>
+          <span style="font-size:10.5px; font-weight:500;">Forward</span>
         </button>
-        <button type="button" onclick="handleMediaSheetAction('share')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 2px;">
-          <span style="font-size:21px;">📤</span>
-          <span style="font-size:11.5px; font-weight:500;">Share</span>
+        <button type="button" onclick="handleMediaSheetAction('save')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 1px;">
+          <span style="font-size:20px;">⬇️</span>
+          <span style="font-size:10.5px; font-weight:500;">Save</span>
         </button>
-        <button type="button" onclick="handleMediaSheetAction('pin')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 2px;">
-          <span style="font-size:21px;">📌</span>
-          <span style="font-size:11.5px; font-weight:500;">Pin</span>
+        <button type="button" onclick="handleMediaSheetAction('share')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 1px;">
+          <span style="font-size:20px;">📤</span>
+          <span style="font-size:10.5px; font-weight:500;">Share</span>
         </button>
-        <button type="button" id="sheetDeleteBtn" onclick="handleMediaSheetAction('delete')" style="background:none; border:none; color:#ff4d4f; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 2px;">
-          <span style="font-size:21px;">🗑️</span>
-          <span style="font-size:11.5px; font-weight:500;">Delete</span>
+        <button type="button" onclick="handleMediaSheetAction('pin')" style="background:none; border:none; color:#e4e6eb; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 1px;">
+          <span style="font-size:20px;">📌</span>
+          <span style="font-size:10.5px; font-weight:500;">Pin</span>
+        </button>
+        <button type="button" id="sheetDeleteBtn" onclick="handleMediaSheetAction('delete')" style="background:none; border:none; color:#ff4d4f; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; padding:6px 1px;">
+          <span style="font-size:20px;">🗑️</span>
+          <span style="font-size:10.5px; font-weight:500;">Delete</span>
         </button>
       </div>
     </div>
@@ -291,7 +295,7 @@
 
     <form class="input-bar" id="chatForm" style="position:relative; z-index:5;">
       <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 10px;">📷</button>
-      <input type="text" id="messageInput" placeholder="Aa" autocomplete="off">
+      <input type="text" id="messageInput" placeholder="Aa (o mag-type ng @ai para magtanong)" autocomplete="off">
       <button type="submit" class="send-btn">Send</button>
     </form>
   </div>
@@ -302,6 +306,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=65"></script>
+  <script src="app.js?v=67"></script>
 </body>
 </html>

@@ -436,6 +436,18 @@ Return ONLY a valid JSON object (no markdown, no backticks) with these exact key
   }
 });
 
+app.post('/api/ai-translate', async (req, res) => {
+  try {
+    const { text } = req.body;
+    if (!text) return res.status(400).json({ error: 'Missing text' });
+    const prompt = `Detect the language of this chat message. If it is in English, translate it naturally into conversational Tagalog/Filipino. If it is in Tagalog/Filipino, translate it naturally into clear English. If it is in any other language (Korean, Japanese, Spanish, Chinese, etc.), translate it into clear English AND Tagalog. Return ONLY the translated text without quotes or extra labels:\n\n"${text}"`;
+    const translation = await callGeminiText(prompt);
+    res.json({ translation: translation || 'Hindi maisalin ang mensaheng ito ngayon.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/link-preview', async (req, res) => {
   try {
     const targetUrl = req.query.url;
