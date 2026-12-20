@@ -7,7 +7,7 @@
       floatOv.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
           <span style="font-size:13px; font-weight:800; color:#38bdf8; letter-spacing:0.6px;">📊 LIVE POLL</span>
-          <button type="button" onclick="document.getElementById('centerPollFloatOverlay').style.display='none'" style="background:rgba(255,255,255,0.14); border:none; color:#fff; padding:6px 12px; border-radius:10px; font-size:12px; font-weight:700; cursor:pointer;">✕ Hide</button>
+          <button type="button" onclick="try{const d=JSON.parse(localStorage.getItem('dismissedPolls')||'[]');const id=document.getElementById('centerPollFloatOverlay').dataset.msgId;if(id&&!d.includes(id)){d.push(id);localStorage.setItem('dismissedPolls',JSON.stringify(d));}}catch(e){}document.getElementById('centerPollFloatOverlay').style.display='none'" style="background:rgba(255,255,255,0.14); border:none; color:#fff; padding:6px 12px; border-radius:10px; font-size:12px; font-weight:700; cursor:pointer;">✕ Hide</button>
         </div>
         <div id="centerPollCardBody"></div>
       `;
@@ -172,7 +172,7 @@
       const ov = document.getElementById('centerPollFloatOverlay');
       if (ov) ov.style.display = 'none';
       const polls = (messages || []).filter((m) => m && m.poll && m.poll.question);
-      if (polls.length > 0) {
+      if (polls.length > 0 && !(JSON.parse(localStorage.getItem('dismissedPolls')||'[]')).includes(String(polls[polls.length - 1]._id))) {
         const latest = polls[polls.length - 1];
         window.openCenterPollCard(latest._id, latest.poll);
       }
@@ -183,7 +183,7 @@
   if (typeof origAppend === 'function') {
     window.appendMessageToUI = function (msg) {
       origAppend.apply(this, arguments);
-      if (msg && msg.poll && msg.poll.question) {
+      if (msg && msg.poll && msg.poll.question && !(JSON.parse(localStorage.getItem('dismissedPolls')||'[]')).includes(String(msg._id))) {
         window.openCenterPollCard(msg._id, msg.poll);
       }
     };
