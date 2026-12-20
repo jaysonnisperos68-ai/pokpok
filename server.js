@@ -626,7 +626,7 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
     if (!targetUser || !targetUser.isAway) return;
     const pairKey = `${receiverId}_${senderId}`;
     const lastReplyTime = awayCooldownMap.get(pairKey) || 0;
-    if (Date.now() - lastReplyTime < AWAY_COOLDOWN_MS) return;
+    const rawCd = targetUser.awayCooldownMs; const userCooldown = (rawCd !== undefined && rawCd !== null && rawCd !== '') ? Number(rawCd) : AWAY_COOLDOWN_MS; const finalCd = (targetUser.awayCooldownMs === 0 || targetUser.awayCooldownMs === '0') ? 0 : (Number(targetUser.awayCooldownMs) || AWAY_COOLDOWN_MS); if (finalCd > 0 && Date.now() - lastReplyTime < finalCd) return;
     awayCooldownMap.set(pairKey, Date.now());
     const reason = targetUser.awayReason || 'Busy ngayon';
     const userMsg = text ? `"${text}"` : '[Nagpadala ng photo]';
@@ -999,6 +999,7 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
 
 
 
