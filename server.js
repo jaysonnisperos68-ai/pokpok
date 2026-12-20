@@ -28,6 +28,7 @@ mongoose.connect(MONGO_URI)
     } catch (e) {}
   })
   .catch((err) => console.error('MongoDB Error:', err.message));
+
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -35,7 +36,9 @@ const userSchema = new mongoose.Schema({
   avatar: { type: String, default: '' },
   color: { type: String, default: '#0084ff' },
   isAway: { type: Boolean, default: false },
-  awayReason: { type: String, default: '' }
+  awayReason: { type: String, default: '' },
+  awayCooldownMs: { type: Number, default: 600000 },
+  secretaryName: { type: String, default: '' }
 }, { timestamps: true, strict: false });
 
 const messageSchema = new mongoose.Schema({
@@ -213,7 +216,19 @@ app.post('/api/register', async (req, res) => {
       password: hashedPassword,
       color: randomColor
     });
-    res.json({ user: { _id: user._id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } });
+    res.json({
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        avatar: user.avatar,
+        color: user.color,
+        isAway: false,
+        awayReason: '',
+        awayCooldownMs: 600000,
+        secretaryName: ''
+      }
+    });
   } catch (err) {
     res.status(500).json({ error: 'Server error sa pag-register.' });
   }
@@ -242,7 +257,17 @@ app.post('/api/login', async (req, res) => {
     }
 
     res.json({
-      user: { _id: user._id, name: user.name || user.username || 'User', email: user.email, avatar: user.avatar || '', color: user.color || '#0084ff' }
+      user: {
+        _id: user._id,
+        name: user.name || user.username || 'User',
+        email: user.email,
+        avatar: user.avatar || '',
+        color: user.color || '#0084ff',
+        isAway: Boolean(user.isAway),
+        awayReason: user.awayReason || '',
+        awayCooldownMs: user.awayCooldownMs ?? 600000,
+        secretaryName: user.secretaryName || ''
+      }
     });
   } catch (err) {
     res.status(500).json({ error: 'Login error: ' + err.message });
@@ -251,14 +276,18 @@ app.post('/api/login', async (req, res) => {
 
 app.get('/api/users', async (req, res) => {
   try {
-    const users = await User.find({}, '_id name username email avatar color').lean();
+    const users = await User.find({}, '_id name username email avatar color isAway awayReason awayCooldownMs secretaryName').lean();
     const formatted = users
       .map((u) => ({
         _id: u._id,
         name: u.name || u.username || 'User',
         email: u.email,
         avatar: u.avatar || '',
-        color: u.color || '#0084ff'
+        color: u.color || '#0084ff',
+        isAway: Boolean(u.isAway),
+        awayReason: u.awayReason || '',
+        awayCooldownMs: u.awayCooldownMs ?? 600000,
+        secretaryName: u.secretaryName || ''
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     res.json(formatted);
@@ -304,20 +333,35 @@ app.post('/api/avatar', async (req, res) => {
 
 app.post('/api/away-mode', async (req, res) => {
   try {
-    const { userId, isAway, awayReason } = req.body;
+    const { userId, isAway, awayReason, awayCooldownMs, secretaryName } = req.body;
     if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    const parsedCd = (awayCooldownMs === 0 || awayCooldownMs === '0') ? 0 : (Number(awayCooldownMs) || 600000);
+    const cleanSec = secretaryName !== undefined ? String(secretaryName).replace(/[:]+$/, '').trim() : '';
+
     const updated = await User.findByIdAndUpdate(
       userId,
-      { isAway: Boolean(isAway), awayReason: isAway ? String(awayReason || 'Busy') : '' },
+      {
+        isAway: Boolean(isAway),
+        awayReason: isAway ? String(awayReason || 'Busy') : '',
+        awayCooldownMs: parsedCd,
+        secretaryName: cleanSec
+      },
       { new: true }
     );
     if (!updated) return res.status(404).json({ error: 'User not found' });
+
     io.emit('user-away-updated', {
       userId: String(updated._id),
       isAway: Boolean(updated.isAway),
       awayReason: updated.awayReason || ''
     });
-    res.json({ isAway: Boolean(updated.isAway), awayReason: updated.awayReason || '' });
+
+    res.json({
+      isAway: Boolean(updated.isAway),
+      awayReason: updated.awayReason || '',
+      awayCooldownMs: updated.awayCooldownMs ?? 600000,
+      secretaryName: updated.secretaryName || ''
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -393,6 +437,7 @@ app.post('/api/chat-relation', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
 app.get('/api/room-theme/:room', async (req, res) => {
   try {
     const theme = await RoomTheme.findOne({ room: req.params.room }).lean();
@@ -494,7 +539,6 @@ Return ONLY a valid JSON array of 3 strings (no markdown, no backticks), e.g. ["
     res.json({ replies: [] });
   }
 });
-
 app.get('/api/link-preview', async (req, res) => {
   try {
     const targetUrl = req.query.url;
@@ -566,6 +610,7 @@ app.get('/api/link-preview', async (req, res) => {
     res.json({ url: req.query.url, title: '', description: '', image: '', siteName: '' });
   }
 });
+
 async function handleAiMentionIfPresent(text, room, senderId, senderName, receiverId, isGlobal, replyTo) {
   const isMentioned = text && /@ai\b/i.test(text);
   const isReplyingToAi = replyTo && (
@@ -621,29 +666,48 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
       await senderUser.save();
       io.emit('user-away-updated', { userId: String(senderUser._id), isAway: false, awayReason: '' });
     }
+
     if (isGlobal || !receiverId || String(senderId) === String(receiverId)) return;
+
     const targetUser = await User.findById(receiverId).lean();
     if (!targetUser || !targetUser.isAway) return;
+
     const pairKey = `${receiverId}_${senderId}`;
     const lastReplyTime = awayCooldownMap.get(pairKey) || 0;
-    const rawCd = targetUser.awayCooldownMs; const userCooldown = (rawCd !== undefined && rawCd !== null && rawCd !== '') ? Number(rawCd) : AWAY_COOLDOWN_MS; const finalCd = (targetUser.awayCooldownMs === 0 || targetUser.awayCooldownMs === '0') ? 0 : (Number(targetUser.awayCooldownMs) || AWAY_COOLDOWN_MS); if (finalCd > 0 && Date.now() - lastReplyTime < finalCd) return;
+    const rawCd = targetUser.awayCooldownMs;
+    const finalCd = (rawCd === 0 || rawCd === '0') ? 0 : (Number(rawCd) || AWAY_COOLDOWN_MS);
+    if (finalCd > 0 && Date.now() - lastReplyTime < finalCd) return;
     awayCooldownMap.set(pairKey, Date.now());
+
     const reason = targetUser.awayReason || 'Busy ngayon';
+    const secName = (targetUser.secretaryName || '').replace(/[:]+$/, '').trim();
     const userMsg = text ? `"${text}"` : '[Nagpadala ng photo]';
-        const secName = (targetUser.secretaryName || '').trim();
+
+    const recentDocs = await Message.find({ room }).sort({ createdAt: -1 }).limit(6).lean();
+    const recentHistory = recentDocs.reverse().map((m) => `${m.senderName || 'User'}: ${m.text || '[Photo]'}`).join('\n');
+
     const personaLine = secName
-      ? `Ikaw si ${secName}, ang totoong personal secretary/assistant ni ${targetUser.name}.`
+      ? `Ikaw si "${secName}", ang totoong personal secretary/assistant ni ${targetUser.name}.`
       : `Ikaw ang totoong personal secretary/assistant ni ${targetUser.name}.`;
+
     const prompt = `${personaLine} Kasalukuyang busy si ${targetUser.name} dahil: "${reason}".
-Nag-message si ${senderName} sa chat ng: ${userMsg}.
+Recent chat history sa room:
+${recentHistory}
+
+Latest message mula kay ${senderName}: ${userMsg}
+
 Sumagot ka na parang TOTOONG TAO sa Messenger sa Pilipinas (casual, warm, at natural na Taglish, 1 hanggang 2 maiikling pangungusap lang).
-Mga rules para hindi halatang AI:
-- Huwag gumamit ng robotic o pormal na salita tulad ng "Kasalukuyan", "Paumanhin", "Ipagpaumanhin", "Bilang isang assistant", o bullet points.
-- Gumamit ng natural na chat phrasing sa Pinoy (hal. "Ay hello po! Si ${secName || 'assistant'} po ito, pasensya na busy pa kasi si ${targetUser.name} sa ${reason}, pero sabihan ko siya agad pagka-out/libre niya 😊").
-- Kung sweet o partner ang tono ng nag-message (may "lab", "babe", "po", etc.), maging extra magalang at maalaga sa pagsagot.
-- Huwag maglagay ng quotation marks sa simula o dulo ng sagot at huwag mag-imbento ng eksaktong oras.`;
+Mga rules:
+- Kung tinatanong ang pangalan mo, sabihin mong ikaw si "${secName || 'assistant ni ' + targetUser.name}".
+- Kung nagpakilala ka na sa recent chat history sa itaas, HUWAG nang ulitin ang "Ay hello po! Si ... po ito" — sumagot na nang direkta sa tanong niya.
+- Huwag gumamit ng robotic words tulad ng "Kasalukuyan", "Paumanhin", o "Bilang isang assistant".
+- Kung sweet o partner ang tono ng nag-message (may "lab", "babe", "po", etc.), maging extra magalang at maalaga.
+- Huwag maglagay ng quotation marks sa simula o dulo ng sagot.`;
+
     const aiReply = await callGeminiText(prompt);
-    const replyBody = (aiReply || "").replace(/^["\x27]+|["\x27]+$/g, "").trim() || `Busy ako ngayon (${reason}). Balikan kita kapag libre na ako!`;
+    const replyBody = (aiReply || '').replace(/^["']+|["']+$/g, '').trim() || `Busy pa si ${targetUser.name} (${reason}). Sabihan ko siya agad pag libre na!`;
+    const prefix = secName ? `[${secName}]: ` : '';
+
     const autoSaved = await Message.create({
       msgId: 'away_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       room,
@@ -652,10 +716,11 @@ Mga rules para hindi halatang AI:
       senderAvatar: targetUser.avatar || '',
       senderColor: targetUser.color || '#0084ff',
       receiverId: String(senderId),
-      text: `${secName ? `[${secName}]: ` : ""}${replyBody}`,
+      text: `${prefix}${replyBody}`,
       seenBy: [String(receiverId)],
       reactions: []
     });
+
     io.emit('new-message', normalizeMessage(autoSaved));
   } catch (err) {
     console.error('Away Auto-Reply Error:', err.message);
@@ -720,7 +785,6 @@ app.post('/api/messages', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
 app.get('/api/messages/:room', async (req, res) => {
   try {
     const roomParam = req.params.room;
@@ -791,6 +855,7 @@ app.get('/api/messages/:room', async (req, res) => {
     res.status(500).json([]);
   }
 });
+
 const onlineUsers = new Map();
 
 function broadcastOnlineUsers() {
@@ -847,7 +912,7 @@ io.on('connection', (socket) => {
       if (text) {
         handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal, replyTo);
       }
-    handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGlobal);
+      handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGlobal);
     } catch (err) {
       console.error('Send message error:', err.message);
     }
@@ -999,8 +1064,3 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
-
-
-
-
-
