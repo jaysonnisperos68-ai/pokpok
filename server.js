@@ -46,6 +46,12 @@ const messageSchema = new mongoose.Schema({
   receiverId: { type: String, default: 'global' },
   text: { type: String, default: '' },
   image: { type: String, default: '' },
+  replyTo: {
+    msgId: { type: String, default: '' },
+    senderName: { type: String, default: '' },
+    text: { type: String, default: '' }
+  },
+  pinned: { type: Boolean, default: false },
   seenBy: [{ type: String }],
   reactions: [{ userId: String, emoji: String }]
 }, { timestamps: true, strict: false });
@@ -142,6 +148,8 @@ function normalizeMessage(doc, emailToIdMap = {}) {
     receiverId: String(resolvedReceiverId),
     text: m.text || m.message || m.content || '',
     image: m.image || '',
+    replyTo: m.replyTo && m.replyTo.text ? m.replyTo : null,
+    pinned: Boolean(m.pinned),
     seenBy: Array.isArray(m.seenBy) ? m.seenBy : [],
     reactions: normalizedReactions,
     createdAt: m.createdAt || m.timestamp || new Date()
@@ -264,7 +272,7 @@ app.get('/api/chat-relation/:room', async (req, res) => {
 
 app.post('/api/chat-relation', async (req, res) => {
   try {
-    const { room, action, userId, targetId } = req.body;
+    const { room, action, userId } = req.body;
     if (!room || !action || !userId) return res.status(400).json({ error: 'Missing fields' });
 
     if (action === 'accept') {
@@ -476,7 +484,7 @@ app.get('/api/link-preview', async (req, res) => {
 });
 app.post('/api/messages', async (req, res) => {
   try {
-    const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image } = req.body;
+    const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = req.body;
     if (!senderId || (!text && !image)) return res.status(400).json({ error: 'Missing content' });
 
     const isGlobal = !receiverId || receiverId === 'global';
@@ -514,6 +522,7 @@ app.post('/api/messages', async (req, res) => {
       receiverId: isGlobal ? 'global' : String(receiverId),
       text: text ? String(text) : '',
       image: image ? String(image) : '',
+      replyTo: replyTo && replyTo.text ? replyTo : undefined,
       seenBy: [String(senderId)],
       reactions: []
     });
@@ -618,7 +627,7 @@ io.on('connection', (socket) => {
 
   socket.on('send-message', async (data) => {
     try {
-      const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image } = data;
+      const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = data;
       if (!senderId || (!text && !image)) return;
       const isGlobal = !receiverId || receiverId === 'global';
       const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
@@ -642,6 +651,7 @@ io.on('connection', (socket) => {
         receiverId: isGlobal ? 'global' : String(receiverId),
         text: text ? String(text) : '',
         image: image ? String(image) : '',
+        replyTo: replyTo && replyTo.text ? replyTo : undefined,
         seenBy: [String(senderId)],
         reactions: []
       });
@@ -685,6 +695,19 @@ io.on('connection', (socket) => {
       io.emit('message-deleted', { messageId: String(messageId), room });
     } catch (err) {
       console.error('Delete error:', err.message);
+    }
+  });
+
+  socket.on('pin-message', async ({ messageId, room }) => {
+    try {
+      if (!messageId || !room) return;
+      await Message.updateMany({ room }, { $set: { pinned: false } });
+      const pinnedDoc = await Message.findByIdAndUpdate(messageId, { $set: { pinned: true } }, { new: true });
+      if (pinnedDoc) {
+        io.emit('message-pinned', { room, message: normalizeMessage(pinnedDoc) });
+      }
+    } catch (err) {
+      console.error('Pin error:', err.message);
     }
   });
 

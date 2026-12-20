@@ -10,6 +10,9 @@ let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', custo
 let aiCanvasAnimId = null;
 let authMode = 'login';
 let forwardMessageText = '';
+let activeReplyQuote = null;
+let activeSheetMessage = null;
+let currentPinnedMsgId = '';
 var typingTimeout = null;
 var isCurrentlyTyping = false;
 
@@ -185,17 +188,13 @@ function renderUsersList() {
     .emoji-picker-bar {
       display: none;
       position: fixed;
-      background: #ffffff;
-      border: 1px solid rgba(0,0,0,0.15);
+      background: #242526;
+      border: 1px solid rgba(255,255,255,0.16);
       border-radius: 30px;
       padding: 6px 12px;
       gap: 8px;
-      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
-      z-index: 9500;
-    }
-    body.dark-mode .emoji-picker-bar {
-      background: #242526;
-      border-color: #4e4f50;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+      z-index: 9800;
     }
     .emoji-picker-bar button {
       background: none;
@@ -230,6 +229,7 @@ function renderUsersList() {
   document.head.appendChild(style);
 })();
 
+const messageDataStore = {};
 let longPressTimer = null;
 let justLongPressed = false;
 
@@ -238,7 +238,7 @@ function startBubblePress(e, msgId, bubbleEl) {
   clearTimeout(longPressTimer);
   longPressTimer = setTimeout(() => {
     justLongPressed = true;
-    showEmojiPicker(msgId, bubbleEl);
+    showEmojiPickerAndActionSheet(msgId, bubbleEl);
   }, 420);
 }
 
@@ -246,24 +246,125 @@ function cancelBubblePress() {
   clearTimeout(longPressTimer);
 }
 
-function showEmojiPicker(msgId, bubbleEl) {
+function showEmojiPickerAndActionSheet(msgId, bubbleEl) {
   document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
 
   const picker = document.getElementById(`picker-${msgId}`);
-  if (!picker || !bubbleEl) return;
-
-  const rect = bubbleEl.getBoundingClientRect();
-  picker.style.display = 'flex';
-
-  if (rect.top < 125) {
-    picker.style.top = `${rect.bottom + 8}px`;
-  } else {
-    picker.style.top = `${rect.top - 52}px`;
+  if (picker && bubbleEl) {
+    const rect = bubbleEl.getBoundingClientRect();
+    picker.style.display = 'flex';
+    if (rect.top < 125) {
+      picker.style.top = `${Math.min(rect.bottom + 8, window.innerHeight - 175)}px`;
+    } else {
+      picker.style.top = `${rect.top - 52}px`;
+    }
+    const leftPos = Math.min(Math.max(12, rect.left), window.innerWidth - 275);
+    picker.style.left = `${leftPos}px`;
   }
 
-  const leftPos = Math.min(Math.max(12, rect.left), window.innerWidth - 275);
-  picker.style.left = `${leftPos}px`;
+  const msgObj = messageDataStore[msgId];
+  if (msgObj) {
+    activeSheetMessage = msgObj;
+    const sheetOverlay = document.getElementById('mediaActionSheetOverlay');
+    const delBtn = document.getElementById('sheetDeleteBtn');
+    if (delBtn) {
+      const isOwner = String(msgObj.senderId) === String(currentUser._id);
+      delBtn.style.opacity = isOwner ? '1' : '0.35';
+      delBtn.style.pointerEvents = isOwner ? 'auto' : 'none';
+    }
+    if (sheetOverlay) sheetOverlay.style.display = 'flex';
+  }
+}
+
+function closeMediaActionSheet() {
+  const sheetOverlay = document.getElementById('mediaActionSheetOverlay');
+  if (sheetOverlay) sheetOverlay.style.display = 'none';
+  document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
+}
+
+function setReplyQuote(msgObj) {
+  if (!msgObj) return;
+  const previewText = msgObj.text || (msgObj.image ? '📷 Photo' : 'Message');
+  activeReplyQuote = {
+    msgId: String(msgObj._id || ''),
+    senderName: msgObj.senderName || 'User',
+    text: previewText.slice(0, 120)
+  };
+  const bar = document.getElementById('replyPreviewBar');
+  if (bar) {
+    document.getElementById('replyPreviewSender').textContent = `Replying to ${activeReplyQuote.senderName}`;
+    document.getElementById('replyPreviewBody').textContent = activeReplyQuote.text;
+    bar.style.display = 'flex';
+  }
+  document.getElementById('messageInput')?.focus();
+}
+
+function cancelReplyQuote() {
+  activeReplyQuote = null;
+  const bar = document.getElementById('replyPreviewBar');
+  if (bar) bar.style.display = 'none';
+}
+
+async function handleMediaSheetAction(action) {
+  const msgObj = activeSheetMessage;
+  closeMediaActionSheet();
+  if (!msgObj) return;
+  const msgId = String(msgObj._id || '');
+
+  if (action === 'reply') {
+    setReplyQuote(msgObj);
+    return;
+  }
+
+  if (action === 'forward') {
+    const fwdContent = msgObj.text || (msgObj.image ? '[Shared Photo]' : '');
+    if (fwdContent) openForwardModal(fwdContent);
+    return;
+  }
+
+  if (action === 'save') {
+    if (msgObj.image) {
+      const a = document.createElement('a');
+      a.href = msgObj.image;
+      a.download = `messenger-photo-${Date.now()}.jpg`;
+      a.click();
+      return;
+    }
+    if (msgObj.text) {
+      navigator.clipboard?.writeText(msgObj.text).then(() => {
+        alert('Saved / Copied to clipboard: ' + msgObj.text);
+      }).catch(() => {
+        prompt('Copy link / text:', msgObj.text);
+      });
+    }
+    return;
+  }
+
+  if (action === 'share') {
+    const shareText = msgObj.text || 'Shared from Messenger App';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Messenger App', text: shareText, url: /^https?:\/\//i.test(shareText) ? shareText : undefined });
+        return;
+      } catch (e) {}
+    }
+    navigator.clipboard?.writeText(shareText).then(() => {
+      alert('Link / message copied for sharing!');
+    }).catch(() => {});
+    return;
+  }
+
+  if (action === 'pin') {
+    if (!msgId) return;
+    socket.emit('pin-message', { messageId: msgId, room: getRoomId(activeChat.id) });
+    return;
+  }
+
+  if (action === 'delete') {
+    if (!msgId || String(msgObj.senderId) !== String(currentUser._id)) return;
+    deleteMessageConfirm(msgId);
+  }
 }
 
 document.addEventListener('click', (e) => {
@@ -271,7 +372,7 @@ document.addEventListener('click', (e) => {
     justLongPressed = false;
     return;
   }
-  if (!e.target.closest('.msg-bubble') && !e.target.closest('.emoji-picker-bar') && !e.target.closest('.msg-action-group')) {
+  if (!e.target.closest('.msg-bubble') && !e.target.closest('.emoji-picker-bar') && !e.target.closest('.msg-action-group') && !e.target.closest('#mediaActionSheetOverlay')) {
     document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
     document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   }
@@ -279,7 +380,7 @@ document.addEventListener('click', (e) => {
 
 function sendReaction(e, msgId, emoji) {
   e.stopPropagation();
-  document.querySelectorAll('.emoji-picker-bar').forEach((el) => (el.style.display = 'none'));
+  closeMediaActionSheet();
   if (!msgId || !currentUser) return;
   socket.emit('react-message', {
     messageId: msgId,
@@ -301,6 +402,33 @@ socket.on('message-reacted', ({ messageId, reactions }) => {
     box.outerHTML = renderReactionsHtml(messageId, reactions);
   }
 });
+
+socket.on('message-pinned', ({ room, message }) => {
+  if (room === getRoomId(activeChat.id) && message) {
+    showPinnedBanner(message);
+  }
+});
+
+function showPinnedBanner(msg) {
+  const bar = document.getElementById('pinnedMessageBar');
+  const txt = document.getElementById('pinnedMessageText');
+  if (!bar || !txt || !msg) return;
+  currentPinnedMsgId = String(msg._id || '');
+  const label = msg.text || (msg.image ? '📷 Pinned Photo' : 'Pinned Message');
+  txt.textContent = `📌 Pinned: ${label}`;
+  bar.style.display = 'flex';
+}
+
+function dismissPinnedBanner() {
+  const bar = document.getElementById('pinnedMessageBar');
+  if (bar) bar.style.display = 'none';
+}
+
+function scrollToPinnedMessage() {
+  if (!currentPinnedMsgId) return;
+  const target = document.getElementById(`msg-row-${currentPinnedMsgId}`);
+  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 function getRoomId(targetId) {
   if (targetId === 'global') return 'global';
   return [String(currentUser._id), String(targetId)].sort().join('_');
@@ -431,12 +559,14 @@ socket.on('chat-relation-updated', (updated) => {
   if (activeChat && activeChat.id !== 'global' && updated.room === getRoomId(activeChat.id)) {
     currentRoomRelation = updated;
     applyChatRelationUI(updated);
-    const msgsResPromise = fetch(`/api/messages/${updated.room}`).then((r) => r.json()).then(renderMessages);
+    fetch(`/api/messages/${updated.room}`).then((r) => r.json()).then(renderMessages);
   }
 });
 
 async function openChat(id, name, avatar, color, statusText) {
   activeChat = { id: String(id), name, avatar, color };
+  cancelReplyQuote();
+  dismissPinnedBanner();
   document.body.classList.add('mobile-chat-open');
 
   document.querySelectorAll('.chat-item').forEach((el) => el.classList.remove('active'));
@@ -501,7 +631,12 @@ function renderMessages(messages) {
     area.appendChild(intro);
   }
 
-  messages.forEach((msg) => appendMessageToUI(msg));
+  let latestPinned = null;
+  messages.forEach((msg) => {
+    if (msg.pinned) latestPinned = msg;
+    appendMessageToUI(msg);
+  });
+  if (latestPinned) showPinnedBanner(latestPinned);
   area.scrollTop = area.scrollHeight;
 }
 
@@ -531,8 +666,8 @@ function toggleThreeDotsMenu(e, msgId) {
 
 function copyMessageText(msgId) {
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
-  const bubble = document.getElementById(`bubble-text-${msgId}`);
-  const text = bubble ? bubble.textContent.trim() : '';
+  const msgObj = messageDataStore[msgId];
+  const text = msgObj?.text || document.getElementById(`bubble-text-${msgId}`)?.textContent.trim() || '';
   if (!text) return;
   navigator.clipboard?.writeText(text).then(() => {
     alert('Copied: ' + text);
@@ -544,7 +679,7 @@ function copyMessageText(msgId) {
 function editMessagePrompt(msgId) {
   document.querySelectorAll('.msg-dropdown-menu').forEach((el) => (el.style.display = 'none'));
   const bubble = document.getElementById(`bubble-text-${msgId}`);
-  const currentText = bubble ? bubble.textContent : '';
+  const currentText = messageDataStore[msgId]?.text || (bubble ? bubble.textContent : '');
   const updated = prompt('Edit message:', currentText);
   if (updated !== null && updated.trim() !== '' && updated.trim() !== currentText) {
     socket.emit('edit-message', {
@@ -562,8 +697,12 @@ function deleteMessageConfirm(msgId) {
 }
 
 socket.on('message-edited', ({ messageId, newText }) => {
-  const bubble = document.getElementById(`bubble-text-${messageId}`);
-  if (bubble) bubble.textContent = newText;
+  if (messageDataStore[messageId]) messageDataStore[messageId].text = newText;
+  const txtEl = document.getElementById(`msg-txt-${messageId}`);
+  if (txtEl) {
+    txtEl.textContent = newText;
+    txtEl.style.display = 'block';
+  }
 });
 function formatTextWithLinks(escapedText, hideRawUrls = false) {
   return escapedText.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
@@ -573,6 +712,7 @@ function formatTextWithLinks(escapedText, hideRawUrls = false) {
 }
 
 function startInlineYtEmbed(containerId, videoId) {
+  if (justLongPressed) return;
   const box = document.getElementById(containerId);
   if (!box) return;
   const ytEmbedHost = ['www', 'youtube-nocookie', 'com'].join('.');
@@ -594,14 +734,14 @@ async function hydrateLinkPreviewCard(cardId, url, textBoxId) {
     if (textBoxEl && !textBoxEl.textContent.trim()) textBoxEl.style.display = 'none';
     const boxId = `yt-box-${videoId}-${Math.floor(Math.random() * 10000)}`;
     cardEl.innerHTML = `
-      <div onclick="event.stopPropagation()" style="border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.28); width:250px; max-width:100%; border:1px solid rgba(255,255,255,0.18);">
-        <div id="${boxId}" onclick="startInlineYtEmbed('${boxId}', '${videoId}')" style="position:relative; cursor:pointer; width:100%; height:142px; background:#000;">
+      <div style="border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.28); width:250px; max-width:100%; border:1px solid rgba(255,255,255,0.18);">
+        <div id="${boxId}" onclick="event.stopPropagation(); startInlineYtEmbed('${boxId}', '${videoId}')" style="position:relative; cursor:pointer; width:100%; height:142px; background:#000;">
           <img id="img-${cardId}" src="${fallbackYtThumb}" style="width:100%; height:100%; object-fit:cover; display:block;">
           <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.22);">
             <div style="width:48px; height:34px; border-radius:9px; background:#ff0000; color:#fff; display:flex; align-items:center; justify-content:center; font-size:17px; box-shadow:0 4px 12px rgba(0,0,0,0.5);">▶</div>
           </div>
         </div>
-        <a href="${url}" target="_blank" rel="noopener noreferrer" style="display:block; padding:8px 10px; text-decoration:none; color:inherit;">
+        <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="if(justLongPressed){event.preventDefault();return;} event.stopPropagation();" style="display:block; padding:8px 10px; text-decoration:none; color:inherit;">
           <div style="font-size:10px; opacity:0.8; font-weight:700; letter-spacing:0.3px;">YOUTUBE</div>
           <div id="title-${cardId}" style="font-size:12.5px; font-weight:700; line-height:1.28; margin-top:2px;">Loading video info...</div>
           <div id="desc-${cardId}" style="font-size:11px; opacity:0.82; margin-top:2px;"></div>
@@ -641,7 +781,7 @@ async function hydrateLinkPreviewCard(cardId, url, textBoxId) {
       : '';
 
     cardEl.innerHTML = `
-      <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="display:block; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.22); text-decoration:none; color:inherit; border:1px solid rgba(255,255,255,0.16); width:250px; max-width:100%;">
+      <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="if(justLongPressed){event.preventDefault();return;} event.stopPropagation();" style="display:block; border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.22); text-decoration:none; color:inherit; border:1px solid rgba(255,255,255,0.16); width:250px; max-width:100%;">
         ${imgHtml}
         <div style="padding:8px 10px;">
           <div style="font-size:10px; opacity:0.78; text-transform:uppercase; font-weight:700;">${data.siteName || ''}</div>
@@ -665,6 +805,7 @@ function appendMessageToUI(msg) {
   const area = document.getElementById('messagesArea');
   const isMe = String(msg.senderId) === String(currentUser._id);
   const msgId = String(msg._id || Date.now() + Math.random());
+  messageDataStore[msgId] = { ...msg, _id: msgId };
 
   const row = document.createElement('div');
   row.className = `msg-row ${isMe ? 'me' : 'them'}`;
@@ -673,6 +814,13 @@ function appendMessageToUI(msg) {
 
   const senderLabel = (!isMe && activeChat.id === 'global')
     ? `<small style="font-size:11px; color:var(--text-sub); margin-bottom:2px;">${msg.senderName}</small>`
+    : '';
+
+  const replyQuoteHtml = msg.replyTo && msg.replyTo.text
+    ? `<div style="font-size:11px; opacity:0.85; background:rgba(0,0,0,0.2); border-left:3px solid #fff; padding:4px 8px; border-radius:6px; margin-bottom:5px;">
+         <strong>${(msg.replyTo.senderName || 'User').replace(/</g, '&lt;')}</strong><br>
+         <span>${(msg.replyTo.text || '').replace(/</g, '&lt;')}</span>
+       </div>`
     : '';
 
   const seenUsers = (msg.seenBy || []).filter((uid) => String(uid) !== String(currentUser._id));
@@ -697,7 +845,7 @@ function appendMessageToUI(msg) {
   const escapedForAttr = (msg.text || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
   const imageHtml = msg.image
-    ? `<img src="${msg.image}" onclick="event.stopPropagation(); openChatPhotoModal('${msg.image}')" style="max-width:220px; max-height:260px; border-radius:14px; display:block; margin-bottom:${safeText ? '6px' : '0'}; cursor:zoom-in;">`
+    ? `<img src="${msg.image}" onclick="if(justLongPressed)return; event.stopPropagation(); openChatPhotoModal('${msg.image}')" style="max-width:220px; max-height:260px; border-radius:14px; display:block; margin-bottom:${safeText ? '6px' : '0'}; cursor:zoom-in;">`
     : '';
 
   const ownerItems = isMe
@@ -733,8 +881,8 @@ function appendMessageToUI(msg) {
         onmouseleave="cancelBubblePress()"
         ontouchstart="startBubblePress(event, '${msgId}', this)"
         ontouchend="cancelBubblePress()"
-        oncontextmenu="event.preventDefault(); showEmojiPicker('${msgId}', this);"
-        style="cursor:pointer;">${imageHtml}${textSpanHtml}${linkCardSlot}</div>
+        oncontextmenu="event.preventDefault(); showEmojiPickerAndActionSheet('${msgId}', this);"
+        style="cursor:pointer;">${replyQuoteHtml}${imageHtml}${textSpanHtml}${linkCardSlot}</div>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         ${threeDotsBlock}
@@ -776,10 +924,12 @@ document.getElementById('chatForm').onsubmit = async function(e) {
     senderAvatar: currentUser.avatar || '',
     senderColor: currentUser.color || '#0084ff',
     receiverId: String(activeChat.id),
-    text
+    text,
+    replyTo: activeReplyQuote || undefined
   };
 
   input.value = '';
+  cancelReplyQuote();
 
   try {
     const res = await fetch('/api/messages', {
