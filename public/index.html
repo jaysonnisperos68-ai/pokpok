@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -89,6 +89,27 @@
             <option value="Colombian Spanish">🇨🇴 Colombian Spanish (Español)</option>
             <option value="Spanish">🇪🇸 Spanish (Español)</option>
           </select>
+        </div>
+
+        <div class="ai-away-card">
+          <div class="ai-away-header">
+            <span class="ai-away-title">🤖 AI Away Mode (Auto-Reply)</span>
+            <span id="awayStatusBadge" class="ai-away-badge">OFF</span>
+          </div>
+          <p class="ai-away-desc">Pumili ng status kapag busy ka. Kusa nang sasagot ang AI sa private chats kahit offline ka (10-min cooldown per kausap).</p>
+          <div class="ai-away-presets">
+            <button type="button" class="ai-away-preset-btn" onclick="activatePresetAway('Nasa school / may klase pa')">📚 Nasa School</button>
+            <button type="button" class="ai-away-preset-btn" onclick="activatePresetAway('Nasa work / naka-duty pa')">💼 Nasa Work</button>
+            <button type="button" class="ai-away-preset-btn" onclick="activatePresetAway('Natutulog / nagpapahinga na')">😴 Natutulog</button>
+            <button type="button" class="ai-away-preset-btn" onclick="activatePresetAway('Nasa byahe / nagda-drive')">🚗 Nasa Byahe</button>
+          </div>
+          <div class="ai-away-custom-row">
+            <input type="text" id="customAwayReasonInput" placeholder="O mag-type ng custom reason...">
+            <button type="button" class="ai-away-set-btn" onclick="activateCustomAway()">Set</button>
+          </div>
+          <button type="button" id="turnOffAwayBtn" class="ai-away-off-btn" onclick="disableAwayMode()">
+            ❌ Turn Off AI Away Mode
+          </button>
         </div>
       </div>
       <div id="adminModerationSection" style="display:none; margin-top:12px; border-top:1px solid rgba(128,128,128,0.2); padding-top:12px;">
@@ -207,7 +228,6 @@
       </div>
     </div>
   </div>
-
   <div class="login-overlay" id="incomingCallOverlay" style="display:none; z-index:9999;">
     <div class="login-card" style="align-items:center; text-align:center;">
       <div class="avatar" id="incomingCallerAvatar" style="width:72px; height:72px; font-size:26px;">?</div>
@@ -341,6 +361,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=70"></script>
+  <script src="app.js?v=71"></script>
 </body>
 </html>

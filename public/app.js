@@ -81,10 +81,12 @@ function toggleDarkMode() {
   document.body.classList.toggle('dark-mode');
   localStorage.setItem('darkMode', document.body.classList.contains('dark-mode'));
 }
+
 async function initAppAfterAuth() {
   document.getElementById('loginOverlay').style.display = 'none';
   document.getElementById('myNameTag').textContent = currentUser.name;
   renderAvatarElement(document.getElementById('headerMyAvatar'), currentUser.name, currentUser.avatar, currentUser.color);
+  updateAwayModeUI();
 
   socket.emit('register-user', String(currentUser._id));
   await loadUsers();
@@ -107,6 +109,13 @@ async function loadUsers() {
   try {
     const res = await fetch('/api/users');
     allUsers = await res.json();
+    const me = allUsers.find((u) => String(u._id) === String(currentUser?._id));
+    if (me) {
+      currentUser.isAway = Boolean(me.isAway);
+      currentUser.awayReason = me.awayReason || '';
+      localStorage.setItem('messengerUser', JSON.stringify(currentUser));
+      updateAwayModeUI();
+    }
     renderUsersList();
   } catch (e) {}
 }
@@ -124,9 +133,11 @@ function renderUsersList() {
     item.id = `item-${u._id}`;
     item.onclick = () => openChat(String(u._id), u.name, u.avatar || '', u.color || '#0084ff', isOnline ? 'Active now' : 'Offline');
 
-    const statusLine = isOnline
-      ? `<p style="color:#76ff03; font-weight:600; text-shadow:0 0 8px rgba(118,255,3,0.85); display:flex; align-items:center; gap:5px;"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#76ff03; box-shadow:0 0 8px #76ff03;"></span>Online</p>`
-      : `<p style="color:var(--text-sub);">Offline</p>`;
+    const statusLine = u.isAway
+      ? `<p style="color:#ffab00; font-weight:600;">🤖 Busy: ${(u.awayReason || 'Away').replace(/</g, '&lt;')}</p>`
+      : isOnline
+        ? `<p style="color:#76ff03; font-weight:600; text-shadow:0 0 8px rgba(118,255,3,0.85); display:flex; align-items:center; gap:5px;"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#76ff03; box-shadow:0 0 8px #76ff03;"></span>Online</p>`
+        : `<p style="color:var(--text-sub);">Offline</p>`;
 
     item.innerHTML = `
       <div class="avatar" style="background:${u.avatar ? 'transparent' : (u.color || '#0084ff')}; position:relative;">
@@ -162,6 +173,7 @@ function renderUsersList() {
     }
   }
 }
+
 (function injectBubbleAndReactionCSS() {
   if (document.getElementById('bubbleReactionStyles')) return;
   const style = document.createElement('style');
@@ -253,7 +265,6 @@ function renderUsersList() {
   `;
   document.head.appendChild(style);
 })();
-
 const messageDataStore = {};
 let longPressTimer = null;
 let justLongPressed = false;
@@ -268,7 +279,7 @@ function hideSmartReplies() {
 
 async function loadAndRenderSmartReplies(text, senderName) {
   const bar = document.getElementById('smartReplyChipsBar');
-  if (!bar || !text || text.length > 250 || /^🤖\s*Gemini AI:/i.test(text)) return;
+  if (!bar || !text || text.length > 250 || /^🤖\s*(Gemini AI:|\[AI Auto-Reply\]:)/i.test(text)) return;
   try {
     const res = await fetch('/api/ai-smart-replies', {
       method: 'POST',
@@ -589,9 +600,14 @@ function applyChatRelationUI(rel) {
       headerStatus.style.display = 'block';
       headerStatus.textContent = isBlocked ? 'Blocked' : 'Message Request';
     } else {
+      const targetUser = allUsers.find((u) => String(u._id) === String(activeChat.id));
       const isOnline = onlineUserIds.includes(String(activeChat.id));
       headerStatus.style.display = 'block';
-      headerStatus.textContent = isOnline ? 'Active now' : 'Offline';
+      if (targetUser && targetUser.isAway) {
+        headerStatus.textContent = `🤖 Busy: ${targetUser.awayReason || 'Away'}`;
+      } else {
+        headerStatus.textContent = isOnline ? 'Active now' : 'Offline';
+      }
     }
   }
 
@@ -1059,6 +1075,7 @@ document.getElementById('chatForm').onsubmit = async function(e) {
     socket.emit('send-message', payload);
   }
 };
+
 function openChatPhotoModal(imgSrc) {
   document.getElementById('photoViewerTitle').textContent = 'Shared Photo';
   document.getElementById('photoViewerBody').innerHTML = `<img src="${imgSrc}" style="max-width:100%; max-height:420px; border-radius:12px;">`;
@@ -1113,6 +1130,88 @@ document.getElementById('chatImageInput')?.addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 
+function updateAwayModeUI() {
+  const badge = document.getElementById('awayStatusBadge');
+  const offBtn = document.getElementById('turnOffAwayBtn');
+  if (!badge || !offBtn || !currentUser) return;
+
+  if (currentUser.isAway) {
+    badge.textContent = `ON: ${currentUser.awayReason || 'Busy'}`;
+    badge.classList.add('active');
+    offBtn.style.display = 'block';
+  } else {
+    badge.textContent = 'OFF';
+    badge.classList.remove('active');
+    offBtn.style.display = 'none';
+  }
+}
+
+async function setAwayModeOnServer(isAway, awayReason) {
+  if (!currentUser || !currentUser._id) return;
+  try {
+    const res = await fetch('/api/away-mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: String(currentUser._id),
+        isAway,
+        awayReason
+      })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      currentUser.isAway = data.isAway;
+      currentUser.awayReason = data.awayReason;
+      localStorage.setItem('messengerUser', JSON.stringify(currentUser));
+      updateAwayModeUI();
+      if (isAway) {
+        alert(`🤖 AI Away Mode ON: "${data.awayReason}"`);
+      }
+    }
+  } catch (e) {
+    alert('Hindi ma-update ang Away Mode status.');
+  }
+}
+
+function activatePresetAway(reasonText) {
+  setAwayModeOnServer(true, reasonText);
+}
+
+function activateCustomAway() {
+  const input = document.getElementById('customAwayReasonInput');
+  const val = input ? input.value.trim() : '';
+  if (!val) {
+    alert('Mag-type muna ng reason bago pindutin ang Set.');
+    return;
+  }
+  setAwayModeOnServer(true, val);
+  input.value = '';
+}
+
+function disableAwayMode() {
+  setAwayModeOnServer(false, '');
+}
+
+socket.on('user-away-updated', ({ userId, isAway, awayReason }) => {
+  const u = allUsers.find((x) => String(x._id) === String(userId));
+  if (u) {
+    u.isAway = Boolean(isAway);
+    u.awayReason = awayReason || '';
+  }
+  renderUsersList();
+
+  if (activeChat && String(activeChat.id) === String(userId)) {
+    applyChatRelationUI(currentRoomRelation);
+  }
+
+  if (currentUser && String(userId) === String(currentUser._id)) {
+    currentUser.isAway = Boolean(isAway);
+    currentUser.awayReason = awayReason || '';
+    localStorage.setItem('messengerUser', JSON.stringify(currentUser));
+    updateAwayModeUI();
+  }
+});
+
 function openSettingsModal() {
   const modal = document.getElementById('settingsOverlay');
   if (!modal) return;
@@ -1120,6 +1219,8 @@ function openSettingsModal() {
 
   const langSel = document.getElementById('preferredTranslateLangSelect');
   if (langSel) langSel.value = preferredTranslateLang || 'auto';
+
+  updateAwayModeUI();
 
   const isCreator = currentUser && (currentUser.email || '').toLowerCase().trim() === ADMIN_EMAIL;
   const adminSec = document.getElementById('adminModerationSection');
@@ -1902,6 +2003,7 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(file);
 });
+
 socket.on('connect', () => {
   if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
 });
@@ -2016,6 +2118,7 @@ socket.on('user-stop-typing', ({ room, senderId }) => {
     document.getElementById(`typing-${senderId}`)?.remove();
   }
 });
+
 const gHost = ['google', 'com'].join('.');
 const rtcConfig = {
   iceServers: [
@@ -2149,6 +2252,7 @@ function createPeerConnection(partnerId) {
 
   return pc;
 }
+
 window.startCall = async function(callType = 'video') {
   if (!activeChat || activeChat.id === 'global') {
     alert('Pumili muna ng kausap sa Private Chat.');
@@ -2257,6 +2361,7 @@ window.acceptIncomingCall = async function() {
     endCallCleanup();
   }
 };
+
 window.declineIncomingCall = function() {
   stopRingtone();
   if (currentCallPartnerId) socket.emit('reject-call', { to: currentCallPartnerId });
