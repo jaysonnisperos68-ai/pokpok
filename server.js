@@ -100,7 +100,7 @@ async function resolveRealLocationFromCoords(lat, lng, speedKmh = null) {
   const numLng = Number(lng);
   if (isNaN(numLat) || isNaN(numLng)) return null;
 
-  const mapUrl = `https://google.com{numLat.toFixed(6)},${numLng.toFixed(6)}`;
+  const gMapsHost = ['www', 'google', 'com'].join('.'); const mapUrl = 'https://' + gMapsHost + '/maps?q=' + numLat.toFixed(6) + ',' + numLng.toFixed(6);
   let locationSummary = `${numLat.toFixed(5)}, ${numLng.toFixed(5)}`;
   let trafficStatus = 'Hindi matukoy ang daloy ng traffic (walang live speed sensor)';
 
@@ -1165,4 +1165,5 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
 
