@@ -86,13 +86,28 @@ const chatRelationSchema = new mongoose.Schema({
   blockedBy: { type: String, default: '' }
 }, { timestamps: true, strict: false });
 
+const groupChatSchema = new mongoose.Schema({
+  groupId: { type: String, unique: true, index: true },
+  name: { type: String, required: true },
+  creatorId: { type: String, required: true },
+  admins: [{ type: String }],
+  members: [{ type: String }],
+  mutedMembers: [{ type: String }],
+  color: { type: String, default: '#0084ff' }
+}, { timestamps: true, strict: false });
+
 const User = mongoose.model('User', userSchema);
 const Message = mongoose.model('Message', messageSchema);
 const RoomTheme = mongoose.model('RoomTheme', roomThemeSchema);
 const ChatRelation = mongoose.model('ChatRelation', chatRelationSchema);
+const GroupChat = mongoose.model('GroupChat', groupChatSchema);
 
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
+}
+
+function isGroupRoom(id) {
+  return id === 'global' || String(id).startsWith('group_');
 }
 
 async function resolveRealLocationFromCoords(lat, lng, speedKmh = null) {
@@ -197,7 +212,7 @@ async function callGeminiText(promptText) {
 }
 
 async function getOrInitRelation(room, senderId = '', receiverId = '') {
-  if (!room || room === 'global') return { room: 'global', status: 'accepted' };
+  if (!room || isGroupRoom(room)) return { room: room || 'global', status: 'accepted' };
   let rel = await ChatRelation.findOne({ room }).lean();
   if (rel) return rel;
 
@@ -362,6 +377,146 @@ app.get('/api/users', async (req, res) => {
     res.json(formatted);
   } catch (err) {
     res.status(500).json([]);
+  }
+});
+
+async function ensureGlobalGroupDoc() {
+  const allUsers = await User.find({}, '_id email').lean();
+  const allIds = allUsers.map((u) => String(u._id));
+  const superAdmin = allUsers.find((u) => (u.email || '').toLowerCase().trim() === ADMIN_EMAIL);
+  const superAdminId = superAdmin ? String(superAdmin._id) : (allIds[0] || '');
+
+  let globalGrp = await GroupChat.findOne({ groupId: 'global' });
+  if (!globalGrp) {
+    globalGrp = await GroupChat.create({
+      groupId: 'global',
+      name: 'Global Messenger Room',
+      creatorId: superAdminId,
+      admins: superAdminId ? [superAdminId] : [],
+      members: allIds,
+      mutedMembers: [],
+      color: '#0084ff'
+    });
+  } else {
+    const mergedMembers = Array.from(new Set([...(globalGrp.members || []).map(String), ...allIds]));
+    const mergedAdmins = superAdminId
+      ? Array.from(new Set([...(globalGrp.admins || []).map(String), superAdminId]))
+      : (globalGrp.admins || []).map(String);
+    globalGrp.members = mergedMembers;
+    globalGrp.admins = mergedAdmins;
+    await globalGrp.save();
+  }
+  return globalGrp.toObject();
+}
+
+app.get('/api/groups/:userId', async (req, res) => {
+  try {
+    const uid = String(req.params.userId || '');
+    const globalGrp = await ensureGlobalGroupDoc();
+    const customGroups = await GroupChat.find({
+      groupId: { $ne: 'global' },
+      members: uid
+    }).sort({ updatedAt: -1 }).lean();
+
+    res.json([globalGrp, ...customGroups]);
+  } catch (err) {
+    res.status(500).json([]);
+  }
+});
+
+app.post('/api/groups', async (req, res) => {
+  try {
+    const { name, creatorId, members } = req.body;
+    if (!name || !creatorId) return res.status(400).json({ error: 'Missing group name or creator.' });
+
+    const cid = String(creatorId);
+    const memberSet = new Set([cid, ...(Array.isArray(members) ? members.map(String) : [])]);
+    const colors = ['#0084ff', '#e91e63', '#8e24aa', '#00a884', '#ff5722', '#3f51b5'];
+    const randomColor = colors[Math.floor(Math.random() * colors.length)];
+
+    const groupId = 'group_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    const created = await GroupChat.create({
+      groupId,
+      name: String(name).trim(),
+      creatorId: cid,
+      admins: [cid],
+      members: Array.from(memberSet),
+      mutedMembers: [],
+      color: randomColor
+    });
+
+    const plain = created.toObject();
+    io.emit('group-updated', plain);
+    res.json(plain);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/groups/:groupId/action', async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const { actorId, action, targetUserId, newName } = req.body;
+    if (!actorId || !action) return res.status(400).json({ error: 'Missing actorId or action' });
+
+    const grp = groupId === 'global'
+      ? await GroupChat.findOne({ groupId: 'global' })
+      : await GroupChat.findOne({ groupId });
+    if (!grp) return res.status(404).json({ error: 'Group not found' });
+
+    const actor = String(actorId);
+    const target = targetUserId ? String(targetUserId) : '';
+    const isActorAdmin = (grp.admins || []).map(String).includes(actor);
+
+    if (action === 'leave') {
+      if (groupId === 'global') return res.status(400).json({ error: 'Hindi maaaring umalis sa Global Room.' });
+      grp.members = grp.members.filter((m) => String(m) !== actor);
+      grp.admins = grp.admins.filter((a) => String(a) !== actor);
+      grp.mutedMembers = grp.mutedMembers.filter((m) => String(m) !== actor);
+      if (grp.admins.length === 0 && grp.members.length > 0) {
+        grp.admins.push(String(grp.members[0]));
+      }
+      await grp.save();
+      const plain = grp.toObject();
+      io.emit('group-updated', plain);
+      return res.json(plain);
+    }
+
+    if (!isActorAdmin) {
+      return res.status(403).json({ error: 'Group Admin lang ang pwedeng gumawa nito.' });
+    }
+
+    if (action === 'rename' && newName && newName.trim()) {
+      grp.name = newName.trim();
+    } else if (action === 'add-member' && target) {
+      if (!grp.members.map(String).includes(target)) grp.members.push(target);
+    } else if (action === 'remove-member' && target) {
+      if (groupId === 'global') return res.status(400).json({ error: 'Hindi maaaring mag-kick sa Global Room.' });
+      if (target === String(grp.creatorId)) return res.status(400).json({ error: 'Hindi maaaring alisin ang Group Creator.' });
+      grp.members = grp.members.filter((m) => String(m) !== target);
+      grp.admins = grp.admins.filter((a) => String(a) !== target);
+      grp.mutedMembers = grp.mutedMembers.filter((m) => String(m) !== target);
+    } else if (action === 'promote-admin' && target) {
+      if (!grp.admins.map(String).includes(target)) grp.admins.push(target);
+    } else if (action === 'demote-admin' && target) {
+      if (target === String(grp.creatorId)) return res.status(400).json({ error: 'Hindi maaaring i-demote ang Group Creator.' });
+      grp.admins = grp.admins.filter((a) => String(a) !== target);
+    } else if (action === 'mute-member' && target) {
+      if ((grp.admins || []).map(String).includes(target)) return res.status(400).json({ error: 'Hindi maaaring i-mute ang isang Group Admin.' });
+      if (!grp.mutedMembers.map(String).includes(target)) grp.mutedMembers.push(target);
+    } else if (action === 'unmute-member' && target) {
+      grp.mutedMembers = grp.mutedMembers.filter((m) => String(m) !== target);
+    } else if (action === 'clear-messages') {
+      await Message.deleteMany({ room: groupId });
+      io.emit('group-messages-cleared', { room: groupId });
+    }
+
+    await grp.save();
+    const plain = grp.toObject();
+    io.emit('group-updated', plain);
+    res.json(plain);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -627,7 +782,8 @@ app.post('/api/ai-polish', async (req, res) => {
       grammar: 'Fix spelling, Filipino/Taglish SMS shortcuts (e.g. "dna" -> "hindi na", "nlng" -> "na lang", "dn" -> "din"), and grammar cleanly while keeping the exact original language (Tagalog, Taglish, or English) and meaning.',
       professional: 'Rewrite into polite, respectful, and professional phrasing suitable for work, bosses, or clients (keep the original language: Tagalog/Taglish or English).',
       sweet: 'Rewrite into a warm, affectionate, caring, and sweet message with natural emojis (keep the original language: Tagalog/Taglish or English).',
-      casual: 'Rewrite into a smooth, friendly, and natural casual chat message (keep the original language: Tagalog/Taglish or English).'
+      casual: 'Rewrite into a smooth, friendly, and natural casual chat message (keep the original language: Tagalog/Taglish or English).',
+      english: 'Translate and polish into clear, natural, grammatically correct English.'
     }[mode] || 'Fix spelling and grammar cleanly while keeping the original language.';
 
     const prompt = `${styleGuide}
@@ -761,7 +917,7 @@ app.get('/api/link-preview', async (req, res) => {
   }
 });
 
-async function handleAiMentionIfPresent(text, room, senderId, senderName, receiverId, isGlobal, replyTo) {
+async function handleAiMentionIfPresent(text, room, senderId, senderName, receiverId, isGroup, replyTo) {
   const isMentioned = text && /@ai\b/i.test(text);
   const isReplyingToAi = replyTo && (
     /gemini ai/i.test(replyTo.senderName || '') ||
@@ -791,11 +947,11 @@ Reply naturally in concise Taglish (2 to 4 sentences max), remembering the conte
   const aiSaved = await Message.create({
     msgId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
     room,
-    senderId: isGlobal ? 'gemini-ai-bot' : String(receiverId),
+    senderId: isGroup ? 'gemini-ai-bot' : String(receiverId),
     senderName: '🤖 Gemini AI',
     senderAvatar: '',
     senderColor: '#8e24aa',
-    receiverId: isGlobal ? 'global' : String(senderId),
+    receiverId: isGroup ? String(room) : String(senderId),
     text: `🤖 Gemini AI:\n${finalReply}`,
     seenBy: [String(senderId)],
     reactions: []
@@ -807,9 +963,9 @@ Reply naturally in concise Taglish (2 to 4 sentences max), remembering the conte
 const awayCooldownMap = new Map();
 const AWAY_COOLDOWN_MS = 10 * 60 * 1000;
 
-async function handleAwayAutoReply(text, room, senderId, senderName, receiverId, isGlobal) {
+async function handleAwayAutoReply(text, room, senderId, senderName, receiverId, isGroup) {
   try {
-    if (isGlobal || !receiverId || String(senderId) === String(receiverId)) return;
+    if (isGroup || !receiverId || String(senderId) === String(receiverId)) return;
 
     const targetUser = await User.findById(receiverId).lean();
     if (!targetUser || !targetUser.isAway) return;
@@ -884,15 +1040,31 @@ STRICT ANTI-HALLUCINATION RULES (BAWAL MAG-IMBENTO):
     console.error('Away Auto-Reply Error:', err.message);
   }
 }
+async function validateGroupSendPermission(room, senderId) {
+  const grp = await GroupChat.findOne({ groupId: room }).lean();
+  if (!grp) return { allowed: true };
+  const sid = String(senderId);
+  if (room !== 'global' && !(grp.members || []).map(String).includes(sid)) {
+    return { allowed: false, error: 'Hindi ka na miyembro ng group chat na ito.' };
+  }
+  if ((grp.mutedMembers || []).map(String).includes(sid)) {
+    return { allowed: false, error: '🔇 Naka-mute ka ng Group Admin sa group chat na ito.' };
+  }
+  return { allowed: true };
+}
+
 app.post('/api/messages', async (req, res) => {
   try {
     const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = req.body;
     if (!senderId || (!text && !image)) return res.status(400).json({ error: 'Missing content' });
 
-    const isGlobal = !receiverId || receiverId === 'global';
-    const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
+    const isGroup = !receiverId || isGroupRoom(receiverId);
+    const room = isGroup ? (receiverId || 'global') : getPrivateRoom(senderId, receiverId);
 
-    if (!isGlobal) {
+    if (isGroup) {
+      const perm = await validateGroupSendPermission(room, senderId);
+      if (!perm.allowed) return res.status(403).json({ error: perm.error });
+    } else {
       const rel = await getOrInitRelation(room, senderId, receiverId);
       if (rel.status === 'blocked') {
         return res.status(403).json({ error: 'Hindi maaaring magpadala ng mensahe dahil naka-block ang chat na ito.' });
@@ -921,7 +1093,7 @@ app.post('/api/messages', async (req, res) => {
       senderName: senderName || 'User',
       senderAvatar: senderAvatar || '',
       senderColor: senderColor || '#0084ff',
-      receiverId: isGlobal ? 'global' : String(receiverId),
+      receiverId: isGroup ? String(room) : String(receiverId),
       text: text ? String(text) : '',
       image: image ? String(image) : '',
       replyTo: replyTo && replyTo.text ? replyTo : undefined,
@@ -934,9 +1106,9 @@ app.post('/api/messages', async (req, res) => {
     res.json(normalized);
 
     if (text) {
-      handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal, replyTo);
+      handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGroup, replyTo);
     }
-    handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGlobal);
+    handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGroup);
   } catch (err) {
     console.error('POST /api/messages error:', err.message);
     res.status(500).json({ error: err.message });
@@ -962,6 +1134,11 @@ app.get('/api/messages/:room', async (req, res) => {
         ]
       }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
 
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
+    }
+
+    if (String(roomParam).startsWith('group_')) {
+      const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(400).lean();
       return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image));
     }
 
@@ -1037,10 +1214,13 @@ io.on('connection', (socket) => {
     try {
       const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = data;
       if (!senderId || (!text && !image)) return;
-      const isGlobal = !receiverId || receiverId === 'global';
-      const room = isGlobal ? 'global' : getPrivateRoom(senderId, receiverId);
+      const isGroup = !receiverId || isGroupRoom(receiverId);
+      const room = isGroup ? (receiverId || 'global') : getPrivateRoom(senderId, receiverId);
 
-      if (!isGlobal) {
+      if (isGroup) {
+        const perm = await validateGroupSendPermission(room, senderId);
+        if (!perm.allowed) return;
+      } else {
         const rel = await getOrInitRelation(room, senderId, receiverId);
         if (rel.status === 'blocked') return;
         if (rel.status === 'pending' && String(rel.receiverId) === String(senderId)) {
@@ -1056,7 +1236,7 @@ io.on('connection', (socket) => {
         senderName: senderName || 'User',
         senderAvatar: senderAvatar || '',
         senderColor: senderColor || '#0084ff',
-        receiverId: isGlobal ? 'global' : String(receiverId),
+        receiverId: isGroup ? String(room) : String(receiverId),
         text: text ? String(text) : '',
         image: image ? String(image) : '',
         replyTo: replyTo && replyTo.text ? replyTo : undefined,
@@ -1068,9 +1248,9 @@ io.on('connection', (socket) => {
       io.emit('new-message', normalized);
 
       if (text) {
-        handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal, replyTo);
+        handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGroup, replyTo);
       }
-      handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGlobal);
+      handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGroup);
     } catch (err) {
       console.error('Send message error:', err.message);
     }
@@ -1079,7 +1259,7 @@ io.on('connection', (socket) => {
   socket.on('mark-seen', async ({ room, userId }) => {
     try {
       if (!room || !userId) return;
-      if (room !== 'global') {
+      if (!isGroupRoom(room)) {
         const rel = await getOrInitRelation(room);
         if (rel.status !== 'accepted') return;
       }
@@ -1150,8 +1330,8 @@ io.on('connection', (socket) => {
 
   socket.on('typing', ({ senderId, senderName, receiverId }) => {
     if (!senderId || !receiverId) return;
-    if (receiverId === 'global') {
-      socket.broadcast.emit('user-typing', { room: 'global', senderId: String(senderId), senderName });
+    if (isGroupRoom(receiverId)) {
+      socket.broadcast.emit('user-typing', { room: String(receiverId), senderId: String(senderId), senderName });
     } else {
       const room = getPrivateRoom(senderId, receiverId);
       io.to(String(receiverId)).emit('user-typing', { room, senderId: String(senderId), senderName });
@@ -1160,8 +1340,8 @@ io.on('connection', (socket) => {
 
   socket.on('stop-typing', ({ senderId, receiverId }) => {
     if (!senderId || !receiverId) return;
-    if (receiverId === 'global') {
-      socket.broadcast.emit('user-stop-typing', { room: 'global', senderId: String(senderId) });
+    if (isGroupRoom(receiverId)) {
+      socket.broadcast.emit('user-stop-typing', { room: String(receiverId), senderId: String(senderId) });
     } else {
       const room = getPrivateRoom(senderId, receiverId);
       io.to(String(receiverId)).emit('user-stop-typing', { room, senderId: String(senderId) });

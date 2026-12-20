@@ -9,6 +9,7 @@ const ADMIN_EMAIL = 'jaysonnisperos68@gmail.com';
 
 let currentUser = JSON.parse(localStorage.getItem('messengerUser')) || null;
 let allUsers = [];
+let userGroups = [];
 let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
 let currentRoomRelation = { status: 'accepted', requesterId: '', receiverId: '', blockedBy: '' };
@@ -26,6 +27,15 @@ let latestGpsData = null;
 let liveSyncTimer = null;
 var typingTimeout = null;
 var isCurrentlyTyping = false;
+
+function isGroupChatId(id) {
+  return id === 'global' || String(id).startsWith('group_');
+}
+
+function getActiveGroupObj() {
+  if (!activeChat || !isGroupChatId(activeChat.id)) return null;
+  return userGroups.find((g) => String(g.groupId) === String(activeChat.id)) || null;
+}
 
 window.addEventListener('DOMContentLoaded', () => {
   if (localStorage.getItem('darkMode') === 'true') document.body.classList.add('dark-mode');
@@ -123,7 +133,7 @@ function startSilentRealtimeSync() {
         loadAndRenderSmartReplies(latestIncomingMsg.text, latestIncomingMsg.senderName);
       }
 
-      if (addedNew && (activeChat.id === 'global' || currentRoomRelation.status === 'accepted')) {
+      if (addedNew && (isGroupChatId(activeChat.id) || currentRoomRelation.status === 'accepted')) {
         socket.emit('mark-seen', { room, userId: currentUser._id });
       }
     } catch (e) {}
@@ -139,6 +149,7 @@ async function initAppAfterAuth() {
 
   socket.emit('register-user', String(currentUser._id));
   await loadUsers();
+  await loadUserGroups();
   await openChat('global', 'Global Messenger Room', '', '#0084ff', '');
   document.body.classList.remove('mobile-chat-open');
   startSilentRealtimeSync();
@@ -170,6 +181,42 @@ async function loadUsers() {
     }
     renderUsersList();
   } catch (e) {}
+}
+
+async function loadUserGroups() {
+  if (!currentUser || !currentUser._id) return;
+  try {
+    const res = await fetch(`/api/groups/${currentUser._id}`);
+    userGroups = await res.json();
+    renderCustomGroupsList();
+    applyGroupMuteUI();
+  } catch (e) {}
+}
+
+function renderCustomGroupsList() {
+  const container = document.getElementById('customGroupsList');
+  if (!container) return;
+  container.innerHTML = '';
+
+  userGroups
+    .filter((g) => g.groupId !== 'global')
+    .forEach((g) => {
+      const item = document.createElement('div');
+      item.className = `chat-item ${activeChat.id === String(g.groupId) ? 'active' : ''}`;
+      item.id = `item-${g.groupId}`;
+      item.onclick = () => openChat(String(g.groupId), g.name, '', g.color || '#0084ff', '');
+
+      const isAdmin = (g.admins || []).map(String).includes(String(currentUser._id));
+      const memberCount = (g.members || []).length;
+      item.innerHTML = `
+        <div class="avatar" style="background:${g.color || '#0084ff'}; font-size:16px;">👥</div>
+        <div class="chat-meta">
+          <h4>${g.name.replace(/</g, '&lt;')}</h4>
+          <p style="color:var(--text-sub);">${memberCount} members${isAdmin ? ' • 👑 Admin' : ''}</p>
+        </div>
+      `;
+      container.appendChild(item);
+    });
 }
 
 function renderUsersList() {
@@ -322,6 +369,255 @@ let longPressTimer = null;
 let justLongPressed = false;
 let isPolishingDraft = false;
 
+function openCreateGroupModal() {
+  const modal = document.getElementById('createGroupOverlay');
+  const list = document.getElementById('createGroupMembersList');
+  const inp = document.getElementById('newGroupNameInput');
+  if (!modal || !list) return;
+  if (inp) inp.value = '';
+  list.innerHTML = '';
+
+  allUsers.forEach((u) => {
+    if (String(u._id) === String(currentUser._id)) return;
+    const row = document.createElement('label');
+    row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:8px 10px; background:var(--bg-input); border-radius:10px; cursor:pointer;';
+    row.innerHTML = `
+      <span style="font-size:13.5px; font-weight:600;">${u.name.replace(/</g, '&lt;')}</span>
+      <input type="checkbox" class="gc-member-checkbox" value="${u._id}" style="width:18px; height:18px; accent-color:#0084ff;">
+    `;
+    list.appendChild(row);
+  });
+
+  modal.style.display = 'flex';
+}
+
+function closeCreateGroupModal() {
+  const modal = document.getElementById('createGroupOverlay');
+  if (modal) modal.style.display = 'none';
+}
+
+async function submitCreateGroup() {
+  const name = (document.getElementById('newGroupNameInput')?.value || '').trim();
+  if (!name) {
+    alert('Maglagay muna ng pangalan ng Group Chat.');
+    return;
+  }
+  const checked = Array.from(document.querySelectorAll('.gc-member-checkbox:checked')).map((cb) => cb.value);
+  try {
+    const res = await fetch('/api/groups', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        creatorId: String(currentUser._id),
+        members: checked
+      })
+    });
+    const created = await res.json();
+    if (!res.ok) {
+      alert(created.error || 'Hindi nagawa ang group chat.');
+      return;
+    }
+    closeCreateGroupModal();
+    await loadUserGroups();
+    await openChat(String(created.groupId), created.name, '', created.color || '#0084ff', '');
+  } catch (e) {
+    alert('Error sa paggawa ng group chat.');
+  }
+}
+
+function applyGroupMuteUI() {
+  const grp = getActiveGroupObj();
+  const mutedBanner = document.getElementById('groupMutedBanner');
+  const chatForm = document.getElementById('chatForm');
+  if (!mutedBanner || !chatForm) return;
+
+  if (!grp) {
+    mutedBanner.style.display = 'none';
+    return;
+  }
+
+  const isMuted = (grp.mutedMembers || []).map(String).includes(String(currentUser._id));
+  mutedBanner.style.display = isMuted ? 'block' : 'none';
+  chatForm.style.display = isMuted ? 'none' : 'flex';
+}
+
+async function openGroupManageModal() {
+  if (!isGroupChatId(activeChat.id)) return;
+  await loadUserGroups();
+  const grp = getActiveGroupObj();
+  if (!grp) return;
+
+  const myId = String(currentUser._id);
+  const isCustomGc = grp.groupId !== 'global';
+  const isAdmin = (grp.admins || []).map(String).includes(myId);
+
+  document.getElementById('groupManageModalTitle').textContent = `🛡️ ${grp.name}`;
+  const renameSec = document.getElementById('groupRenameSection');
+  const addSec = document.getElementById('groupAddMemberSection');
+  const clearBtn = document.getElementById('clearGroupHistoryBtn');
+  const leaveBtn = document.getElementById('leaveGroupBtn');
+
+  if (renameSec) {
+    renameSec.style.display = (isCustomGc && isAdmin) ? 'flex' : 'none';
+    document.getElementById('renameGroupInput').value = grp.name;
+  }
+  if (clearBtn) clearBtn.style.display = isAdmin ? 'block' : 'none';
+  if (leaveBtn) leaveBtn.style.display = isCustomGc ? 'block' : 'none';
+
+  const memberIds = (grp.members || []).map(String);
+  const adminIds = (grp.admins || []).map(String);
+  const mutedIds = (grp.mutedMembers || []).map(String);
+
+  const nonMembers = allUsers.filter((u) => !memberIds.includes(String(u._id)));
+  const addSel = document.getElementById('addGroupMemberSelect');
+  if (addSec && addSel) {
+    if (isCustomGc && isAdmin && nonMembers.length > 0) {
+      addSec.style.display = 'flex';
+      addSel.innerHTML = nonMembers.map((u) => `<option value="${u._id}">${u.name.replace(/</g, '&lt;')}</option>`).join('');
+    } else {
+      addSec.style.display = 'none';
+    }
+  }
+
+  const roleList = document.getElementById('groupMembersRoleList');
+  roleList.innerHTML = '';
+
+  memberIds.forEach((uid) => {
+    const u = allUsers.find((x) => String(x._id) === uid);
+    const displayName = u ? u.name : (uid === myId ? currentUser.name : 'User');
+    const isTargetCreator = uid === String(grp.creatorId);
+    const isTargetAdmin = adminIds.includes(uid);
+    const isTargetMuted = mutedIds.includes(uid);
+
+    let roleBadge = '<span style="font-size:10.5px; color:var(--text-sub);">Member</span>';
+    if (isTargetCreator) roleBadge = '<span style="font-size:10.5px; color:#f59e0b; font-weight:700;">👑 Creator</span>';
+    else if (isTargetAdmin) roleBadge = '<span style="font-size:10.5px; color:#38bdf8; font-weight:700;">🛡️ Admin</span>';
+    if (isTargetMuted) roleBadge += ' <span style="font-size:10.5px; color:#ff4d4f; font-weight:700;">• 🔇 Muted</span>';
+
+    let actionButtons = '';
+    if (isAdmin && uid !== myId && !isTargetCreator) {
+      const adminBtn = isTargetAdmin
+        ? `<button type="button" onclick="performGroupAdminAction('demote-admin', '${uid}')" style="background:var(--bg-main); color:#f59e0b; border:1px solid var(--border); padding:4px 7px; border-radius:7px; font-size:11px; cursor:pointer;">Demote</button>`
+        : `<button type="button" onclick="performGroupAdminAction('promote-admin', '${uid}')" style="background:#0084ff; color:#fff; border:none; padding:4px 7px; border-radius:7px; font-size:11px; cursor:pointer;">Make Admin</button>`;
+
+      const muteBtn = !isTargetAdmin
+        ? (isTargetMuted
+            ? `<button type="button" onclick="performGroupAdminAction('unmute-member', '${uid}')" style="background:#00a884; color:#fff; border:none; padding:4px 7px; border-radius:7px; font-size:11px; cursor:pointer;">Unmute</button>`
+            : `<button type="button" onclick="performGroupAdminAction('mute-member', '${uid}')" style="background:var(--bg-main); color:#ff9800; border:1px solid var(--border); padding:4px 7px; border-radius:7px; font-size:11px; cursor:pointer;">Mute</button>`)
+        : '';
+
+      const kickBtn = isCustomGc
+        ? `<button type="button" onclick="performGroupAdminAction('remove-member', '${uid}')" style="background:#e41e3f; color:#fff; border:none; padding:4px 7px; border-radius:7px; font-size:11px; cursor:pointer;">Kick</button>`
+        : '';
+
+      actionButtons = `<div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">${adminBtn}${muteBtn}${kickBtn}</div>`;
+    }
+
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; background:var(--bg-input); border-radius:10px;';
+    row.innerHTML = `
+      <div style="overflow:hidden;">
+        <div style="font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${displayName.replace(/</g, '&lt;')}${uid === myId ? ' (You)' : ''}</div>
+        <div>${roleBadge}</div>
+      </div>
+      ${actionButtons}
+    `;
+    roleList.appendChild(row);
+  });
+
+  document.getElementById('groupManageOverlay').style.display = 'flex';
+}
+
+function closeGroupManageModal() {
+  const modal = document.getElementById('groupManageOverlay');
+  if (modal) modal.style.display = 'none';
+}
+
+async function performGroupAdminAction(action, targetUserId = '', newName = '') {
+  if (!isGroupChatId(activeChat.id)) return;
+  try {
+    const res = await fetch(`/api/groups/${activeChat.id}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actorId: String(currentUser._id),
+        action,
+        targetUserId,
+        newName
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Action failed.');
+      return;
+    }
+    await loadUserGroups();
+    if (action === 'leave') {
+      closeGroupManageModal();
+      await openChat('global', 'Global Messenger Room', '', '#0084ff', '');
+      return;
+    }
+    if (action === 'rename' && data.name) {
+      activeChat.name = data.name;
+      document.getElementById('headerName').textContent = data.name;
+      document.getElementById('infoName').textContent = data.name;
+    }
+    await openGroupManageModal();
+  } catch (e) {
+    alert('Error sa pag-update ng group.');
+  }
+}
+
+function renameActiveGroup() {
+  const val = (document.getElementById('renameGroupInput')?.value || '').trim();
+  if (!val) return;
+  performGroupAdminAction('rename', '', val);
+}
+
+function addMemberToActiveGroup() {
+  const uid = document.getElementById('addGroupMemberSelect')?.value;
+  if (!uid) return;
+  performGroupAdminAction('add-member', uid);
+}
+
+function clearGroupChatMessages() {
+  if (!confirm('Sigurado ka bang buburahin ang LAHAT ng messages sa group chat na ito?')) return;
+  performGroupAdminAction('clear-messages');
+}
+
+function leaveCurrentGroup() {
+  if (!confirm(`Umalis sa "${activeChat.name}"?`)) return;
+  performGroupAdminAction('leave');
+}
+
+socket.on('group-updated', async (updatedGrp) => {
+  await loadUserGroups();
+  if (activeChat && String(activeChat.id) === String(updatedGrp.groupId)) {
+    const stillMember = updatedGrp.groupId === 'global' || (updatedGrp.members || []).map(String).includes(String(currentUser._id));
+    if (!stillMember) {
+      alert(`Inalis ka na sa group chat na "${updatedGrp.name}".`);
+      closeGroupManageModal();
+      await openChat('global', 'Global Messenger Room', '', '#0084ff', '');
+      return;
+    }
+    if (updatedGrp.groupId !== 'global') {
+      activeChat.name = updatedGrp.name;
+      document.getElementById('headerName').textContent = updatedGrp.name;
+      document.getElementById('infoName').textContent = updatedGrp.name;
+      document.getElementById('headerStatus').style.display = 'block';
+      document.getElementById('headerStatus').textContent = `${(updatedGrp.members || []).length} members`;
+    }
+    applyGroupMuteUI();
+  }
+});
+
+socket.on('group-messages-cleared', ({ room }) => {
+  if (activeChat && String(activeChat.id) === String(room)) {
+    document.getElementById('messagesArea').innerHTML = '';
+  }
+});
+
 function toggleTonePolisherBar(forceState = null) {
   const bar = document.getElementById('tonePolisherBar');
   if (!bar) return;
@@ -459,9 +755,11 @@ function showEmojiPickerAndActionSheet(msgId, bubbleEl) {
     const sheetOverlay = document.getElementById('mediaActionSheetOverlay');
     const delBtn = document.getElementById('sheetDeleteBtn');
     if (delBtn) {
-      const isOwner = String(msgObj.senderId) === String(currentUser._id);
-      delBtn.style.opacity = isOwner ? '1' : '0.35';
-      delBtn.style.pointerEvents = isOwner ? 'auto' : 'none';
+      const grp = getActiveGroupObj();
+      const isGroupAdmin = grp && (grp.admins || []).map(String).includes(String(currentUser._id));
+      const canDelete = String(msgObj.senderId) === String(currentUser._id) || isGroupAdmin;
+      delBtn.style.opacity = canDelete ? '1' : '0.35';
+      delBtn.style.pointerEvents = canDelete ? 'auto' : 'none';
     }
     if (sheetOverlay) sheetOverlay.style.display = 'flex';
   }
@@ -582,7 +880,9 @@ async function handleMediaSheetAction(action) {
   }
 
   if (action === 'delete') {
-    if (!msgId || String(msgObj.senderId) !== String(currentUser._id)) return;
+    const grp = getActiveGroupObj();
+    const isGroupAdmin = grp && (grp.admins || []).map(String).includes(String(currentUser._id));
+    if (!msgId || (String(msgObj.senderId) !== String(currentUser._id) && !isGroupAdmin)) return;
     deleteMessageConfirm(msgId);
   }
 }
@@ -650,7 +950,7 @@ function scrollToPinnedMessage() {
   if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 function getRoomId(targetId) {
-  if (targetId === 'global') return 'global';
+  if (isGroupChatId(targetId)) return String(targetId);
   return [String(currentUser._id), String(targetId)].sort().join('_');
 }
 
@@ -677,13 +977,15 @@ function applyChatRelationUI(rel) {
 
   if (!reqBar || !chatForm) return;
 
-  if (activeChat.id === 'global') {
+  if (isGroupChatId(activeChat.id)) {
     reqBar.style.display = 'none';
     if (outBanner) outBanner.style.display = 'none';
     if (blockedBar) blockedBar.style.display = 'none';
-    chatForm.style.display = 'flex';
+    applyGroupMuteUI();
     return;
   }
+
+  document.getElementById('groupMutedBanner').style.display = 'none';
 
   const status = rel?.status || 'none';
   const isAccepted = status === 'accepted';
@@ -700,7 +1002,7 @@ function applyChatRelationUI(rel) {
     videoBtn.title = isAccepted ? 'Video Call' : 'Accept message request first to video call';
   }
 
-  if (headerStatus && activeChat.id !== 'global') {
+  if (headerStatus && !isGroupChatId(activeChat.id)) {
     if (!isAccepted) {
       headerStatus.style.display = 'block';
       headerStatus.textContent = isBlocked ? 'Blocked' : 'Message Request';
@@ -751,7 +1053,7 @@ function applyChatRelationUI(rel) {
 }
 
 async function handleChatRelationAction(action) {
-  if (!activeChat || activeChat.id === 'global') return;
+  if (!activeChat || isGroupChatId(activeChat.id)) return;
   if (action === 'delete' && !confirm(`Delete message request from ${activeChat.name}?`)) return;
   if (action === 'block' && !confirm(`Block ${activeChat.name}? Hindi na siya makakapag-message o makakatawag sa iyo.`)) return;
 
@@ -781,7 +1083,7 @@ async function handleChatRelationAction(action) {
 }
 
 socket.on('chat-relation-updated', (updated) => {
-  if (activeChat && activeChat.id !== 'global' && updated.room === getRoomId(activeChat.id)) {
+  if (activeChat && !isGroupChatId(activeChat.id) && updated.room === getRoomId(activeChat.id)) {
     currentRoomRelation = updated;
     applyChatRelationUI(updated);
     fetch(`/api/messages/${updated.room}`).then((r) => r.json()).then(renderMessages);
@@ -801,8 +1103,12 @@ async function openChat(id, name, avatar, color, statusText) {
   if (activeItem) activeItem.classList.add('active');
 
   const isGlobal = id === 'global';
+  const isCustomGroup = String(id).startsWith('group_');
+  const isGroup = isGlobal || isCustomGroup;
+
   document.getElementById('globeBarWrap').style.display = isGlobal ? 'flex' : 'none';
-  document.getElementById('privateCallBtns').style.display = isGlobal ? 'none' : 'flex';
+  document.getElementById('groupManageHeaderBtn').style.display = isGroup ? 'inline-flex' : 'none';
+  document.getElementById('privateCallBtns').style.display = isGroup ? 'none' : 'flex';
   document.getElementById('headerAvatar').style.display = isGlobal ? 'none' : 'flex';
   document.getElementById('infoAvatar').style.display = isGlobal ? 'none' : 'flex';
 
@@ -822,6 +1128,18 @@ async function openChat(id, name, avatar, color, statusText) {
     document.getElementById('infoName').textContent = 'Global Messenger Room';
     document.getElementById('infoDesc').textContent = 'Lahat ng online ay kasali sa room na ito.';
     applyRoomThemeToUI({ bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' });
+  } else if (isCustomGroup) {
+    currentRoomRelation = { status: 'accepted' };
+    applyChatRelationUI(currentRoomRelation);
+    const grp = getActiveGroupObj();
+    renderAvatarElement(document.getElementById('headerAvatar'), name, '', color || '#0084ff');
+    renderAvatarElement(document.getElementById('infoAvatar'), name, '', color || '#0084ff');
+    document.getElementById('headerName').textContent = grp ? grp.name : name;
+    document.getElementById('headerStatus').style.display = 'block';
+    document.getElementById('headerStatus').textContent = `${(grp?.members || []).length} members • Tap 🛡️ to manage`;
+    document.getElementById('infoName').textContent = grp ? grp.name : name;
+    document.getElementById('infoDesc').textContent = 'Custom Group Chat • Tap 🛡️ sa header para mag-manage ng members at admins.';
+    applyRoomThemeToUI({ bubbleColor: color || '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' });
   } else {
     renderAvatarElement(document.getElementById('headerAvatar'), name, avatar, color);
     renderAvatarElement(document.getElementById('infoAvatar'), name, avatar, color);
@@ -835,7 +1153,7 @@ async function openChat(id, name, avatar, color, statusText) {
   const res = await fetch(`/api/messages/${room}`);
   const messages = await res.json();
   renderMessages(messages);
-  if (isGlobal || currentRoomRelation.status === 'accepted') {
+  if (isGroup || currentRoomRelation.status === 'accepted') {
     socket.emit('mark-seen', { room, userId: currentUser._id });
   }
 }
@@ -844,7 +1162,7 @@ function renderMessages(messages) {
   const area = document.getElementById('messagesArea');
   area.innerHTML = '';
 
-  if (activeChat.id !== 'global' && currentRoomRelation.status !== 'accepted') {
+  if (!isGroupChatId(activeChat.id) && currentRoomRelation.status !== 'accepted') {
     const intro = document.createElement('div');
     intro.style.cssText = 'text-align:center; padding:22px 16px 18px; display:flex; flex-direction:column; align-items:center; gap:6px;';
     const avatarHtml = activeChat.avatar
@@ -1070,7 +1388,7 @@ function appendMessageToUI(msg) {
   row.id = `msg-row-${msgId}`;
   row.style.cssText = `display:flex; flex-direction:column; align-items:${isMe ? 'flex-end' : 'flex-start'}; margin-bottom:14px; position:relative;`;
 
-  const senderLabel = (!isMe && activeChat.id === 'global')
+  const senderLabel = (!isMe && isGroupChatId(activeChat.id))
     ? `<small style="font-size:11px; color:var(--text-sub); margin-bottom:2px;">${msg.senderName}</small>`
     : '';
 
@@ -1082,7 +1400,7 @@ function appendMessageToUI(msg) {
     : '';
 
   const seenUsers = (msg.seenBy || []).filter((uid) => String(uid) !== String(currentUser._id));
-  const seenHtml = isMe && seenUsers.length > 0 && (activeChat.id === 'global' || currentRoomRelation.status === 'accepted')
+  const seenHtml = isMe && seenUsers.length > 0 && (isGroupChatId(activeChat.id) || currentRoomRelation.status === 'accepted')
     ? `<div style="display:flex; gap:3px; margin-top:3px;">${seenUsers.map((uid) => {
         const u = allUsers.find((x) => String(x._id) === String(uid));
         if (!u) return '';
@@ -1107,18 +1425,21 @@ function appendMessageToUI(msg) {
     ? `<img src="${msg.image}" onclick="if(justLongPressed)return; event.stopPropagation(); openChatPhotoModal('${msg.image}')" style="max-width:220px; max-height:260px; border-radius:14px; display:block; margin-bottom:${safeText ? '6px' : '0'}; cursor:zoom-in;">`
     : '';
 
-  const ownerItems = isMe
-    ? `
-      <button type="button" onclick="editMessagePrompt('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">✏️ Edit</button>
-      <button type="button" onclick="deleteMessageConfirm('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">🗑️ Delete</button>
-    `
+  const grp = getActiveGroupObj();
+  const isGroupAdmin = grp && (grp.admins || []).map(String).includes(String(currentUser._id));
+  const editItem = isMe
+    ? `<button type="button" onclick="editMessagePrompt('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">✏️ Edit</button>`
+    : '';
+  const deleteItem = (isMe || isGroupAdmin)
+    ? `<button type="button" onclick="deleteMessageConfirm('${msgId}')" style="background:none; border:none; color:#e41e3f; padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">🗑️ Delete</button>`
     : '';
 
   const threeDotsBlock = `
     <button type="button" class="dots-btn" onclick="toggleThreeDotsMenu(event, '${msgId}')" title="More">⋮</button>
     <div id="menu-${msgId}" class="msg-dropdown-menu" style="display:none; flex-direction:column; position:absolute; top:34px; ${isMe ? 'right:0;' : 'left:0;'} background:var(--bg-panel, #242526); border:1px solid rgba(255,255,255,0.18); border-radius:10px; box-shadow:0 6px 16px rgba(0,0,0,0.4); z-index:200; min-width:115px; overflow:hidden;">
       <button type="button" onclick="copyMessageText('${msgId}')" style="background:none; border:none; color:var(--text-main, #e4e6eb); padding:9px 14px; text-align:left; cursor:pointer; font-size:13px; width:100%;">📋 Copy</button>
-      ${ownerItems}
+      ${editItem}
+      ${deleteItem}
     </div>
   `;
 
@@ -1202,13 +1523,13 @@ document.getElementById('chatForm').onsubmit = async function(e) {
     });
     if (res.status === 403) {
       const errData = await res.json();
-      alert(errData.error || 'Blocked conversation.');
+      alert(errData.error || 'Action not allowed.');
       return;
     }
     if (!res.ok) {
       socket.emit('send-message', payload);
     }
-    if (activeChat.id !== 'global' && currentRoomRelation.status === 'none') {
+    if (!isGroupChatId(activeChat.id) && currentRoomRelation.status === 'none') {
       await loadChatRelation(getRoomId(activeChat.id));
     }
   } catch (err) {
@@ -1256,11 +1577,15 @@ document.getElementById('chatImageInput')?.addEventListener('change', (e) => {
       };
 
       try {
-        await fetch('/api/messages', {
+        const res = await fetch('/api/messages', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (res.status === 403) {
+          const errData = await res.json();
+          alert(errData.error || 'Action not allowed.');
+        }
       } catch (err) {
         socket.emit('send-message', payload);
       }
@@ -1574,7 +1899,7 @@ function exportCurrentChatTxt() {
   a.click();
 }
 function openPrivateSettings() {
-  if (!activeChat || activeChat.id === 'global') return;
+  if (!activeChat || isGroupChatId(activeChat.id)) return;
   document.getElementById('aiEffectPromptInput').value = currentRoomTheme.aiPrompt || '';
 
   const sel = document.getElementById('ringtonePresetSelect');
@@ -1611,7 +1936,7 @@ async function loadRoomTheme(room) {
 }
 
 async function saveRoomThemeToServer(updatedFields) {
-  if (!activeChat || activeChat.id === 'global') return;
+  if (!activeChat || isGroupChatId(activeChat.id)) return;
   const room = getRoomId(activeChat.id);
   const payload = { ...currentRoomTheme, ...updatedFields, room };
   currentRoomTheme = payload;
@@ -2168,7 +2493,7 @@ function applyRoomThemeToUI(theme) {
 }
 
 socket.on('room-theme-updated', (updatedTheme) => {
-  if (activeChat && activeChat.id !== 'global' && updatedTheme.room === getRoomId(activeChat.id)) {
+  if (activeChat && !isGroupChatId(activeChat.id) && updatedTheme.room === getRoomId(activeChat.id)) {
     currentRoomTheme = updatedTheme;
     applyRoomThemeToUI(updatedTheme);
   }
@@ -2180,7 +2505,10 @@ function openForwardModal(text) {
   const list = document.getElementById('forwardContactsList');
   list.innerHTML = '';
 
-  const targets = [{ _id: 'global', name: 'Global Messenger Room' }, ...allUsers.filter((u) => String(u._id) !== String(currentUser._id))];
+  const groupTargets = userGroups.map((g) => ({ _id: g.groupId, name: `👥 ${g.name}` }));
+  const userTargets = allUsers.filter((u) => String(u._id) !== String(currentUser._id));
+  const targets = [...groupTargets, ...userTargets];
+
   targets.forEach((t) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -2221,7 +2549,7 @@ function viewMyAvatar() {
 }
 
 function viewActiveChatAvatar() {
-  if (activeChat.id === 'global') return;
+  if (isGroupChatId(activeChat.id)) return;
   openPhotoViewer(activeChat.name, activeChat.name, activeChat.avatar, activeChat.color, false);
 }
 
@@ -2284,6 +2612,7 @@ socket.on('connect', () => {
   if (currentUser && currentUser._id) {
     socket.emit('register-user', String(currentUser._id));
     loadUsers();
+    loadUserGroups();
   }
 });
 
@@ -2294,6 +2623,7 @@ socket.on('online-users', (ids) => {
 
 socket.on('user-list-changed', async () => {
   await loadUsers();
+  await loadUserGroups();
 });
 
 socket.on('account-removed', () => {
@@ -2305,27 +2635,28 @@ socket.on('account-removed', () => {
 socket.on('new-message', async (msg) => {
   if (msg._id && document.getElementById(`msg-row-${msg._id}`)) return;
 
-  const isGlobalMsg = msg.room === 'global' || msg.receiverId === 'global';
+  const isGroupMsg = isGroupChatId(msg.room) || isGroupChatId(msg.receiverId);
+  const isMatchingGroup = isGroupChatId(activeChat.id) && String(msg.room) === String(activeChat.id);
   const isMyPrivateChat =
-    activeChat.id !== 'global' &&
+    !isGroupChatId(activeChat.id) &&
     ((String(msg.senderId) === String(currentUser._id) && String(msg.receiverId) === String(activeChat.id)) ||
      (String(msg.senderId) === String(activeChat.id) && String(msg.receiverId) === String(currentUser._id)));
 
-  if ((activeChat.id === 'global' && isGlobalMsg) || isMyPrivateChat) {
+  if (isMatchingGroup || isMyPrivateChat) {
     document.getElementById(`typing-${msg.senderId}`)?.remove();
-    if (!isGlobalMsg && currentRoomRelation.status === 'none') {
+    if (!isGroupMsg && currentRoomRelation.status === 'none') {
       await loadChatRelation(getRoomId(activeChat.id));
     }
     appendMessageToUI(msg);
     if (String(msg.senderId) !== String(currentUser._id)) {
-      if (isGlobalMsg || currentRoomRelation.status === 'accepted') {
+      if (isGroupMsg || currentRoomRelation.status === 'accepted') {
         socket.emit('mark-seen', { room: getRoomId(activeChat.id), userId: currentUser._id });
       }
       if (msg.text) {
         loadAndRenderSmartReplies(msg.text, msg.senderName);
       }
     }
-  } else if (isGlobalMsg) {
+  } else if (msg.room === 'global' || msg.receiverId === 'global') {
     const badge = document.getElementById('badge-global');
     if (badge) badge.style.display = 'inline-block';
   }
@@ -2533,7 +2864,7 @@ function createPeerConnection(partnerId) {
 }
 
 window.startCall = async function(callType = 'video') {
-  if (!activeChat || activeChat.id === 'global') {
+  if (!activeChat || isGroupChatId(activeChat.id)) {
     alert('Pumili muna ng kausap sa Private Chat.');
     return;
   }
