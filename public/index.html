@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Messenger App</title>
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
   <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
@@ -96,10 +96,10 @@
             <span class="ai-away-title">🤖 AI Away Mode (Auto-Reply)</span>
             <span id="awayStatusBadge" class="ai-away-badge">OFF</span>
           </div>
-          <p class="ai-away-desc">Pumili ng status kapag busy ka. Kusa nang sasagot ang secretary mo sa private chats kahit offline ka.</p>
+          <p class="ai-away-desc">Mananatiling ON ang secretary mo kahit offline ka hangga't hindi mo ito pinapatay.</p>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
             <label for="secretaryNameInput" style="font-size:12px; font-weight:600; color:var(--text-main);">👩‍💼 Secretary Name:</label>
-            <input type="text" id="secretaryNameInput" placeholder="hal. Ate Joy / Marcus" onchange="updateSecretaryNameSetting(this.value)" style="width:165px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-main); color:var(--text-main); font-size:12px;">
+            <input type="text" id="secretaryNameInput" placeholder="hal. Kua oscar / Ate Joy" onchange="updateSecretaryNameSetting(this.value)" style="width:165px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-main); color:var(--text-main); font-size:12px;">
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
             <label for="awayCooldownSelect" style="font-size:12px; font-weight:600; color:var(--text-main);">⏱️ Reply Interval:</label>
@@ -110,6 +110,13 @@
               <option value="300000">⏱️ Every 5 Minutes</option>
               <option value="600000" selected>⏱️ Every 10 Minutes</option>
             </select>
+          </div>
+          <div style="padding:8px 10px; background:var(--bg-main); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; gap:5px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <span style="font-size:12px; font-weight:600; color:var(--text-main);">📍 Live GPS & Traffic:</span>
+              <button type="button" id="shareGpsBtn" onclick="toggleLiveGpsSharing()" style="background:#0084ff; color:#fff; border:none; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:600; cursor:pointer;">📡 Enable GPS</button>
+            </div>
+            <div id="liveGpsStatusText" style="font-size:11px; color:var(--text-sub); line-height:1.3;">GPS Off — Hindi magsasabi ng lugar ang secretary hangga't naka-off ito.</div>
           </div>
           <div class="ai-away-presets">
             <button type="button" class="ai-away-preset-btn" onclick="activatePresetAway('Nasa school / may klase pa')">📚 Nasa School</button>
@@ -375,7 +382,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=76"></script>
+  <script src="app.js?v=78"></script>
 </body>
 </html>
-

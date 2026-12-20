@@ -756,17 +756,6 @@ const AWAY_COOLDOWN_MS = 10 * 60 * 1000;
 
 async function handleAwayAutoReply(text, room, senderId, senderName, receiverId, isGlobal) {
   try {
-    const senderUser = await User.findById(senderId);
-    if (senderUser && senderUser.isAway) {
-      senderUser.isAway = false;
-      senderUser.awayReason = '';
-      senderUser.awayLocationText = '';
-      senderUser.awayMapUrl = '';
-      senderUser.awayTrafficStatus = '';
-      await senderUser.save();
-      io.emit('user-away-updated', { userId: String(senderUser._id), isAway: false, awayReason: '' });
-    }
-
     if (isGlobal || !receiverId || String(senderId) === String(receiverId)) return;
 
     const targetUser = await User.findById(receiverId).lean();
