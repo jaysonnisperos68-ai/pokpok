@@ -100,7 +100,8 @@ async function resolveRealLocationFromCoords(lat, lng, speedKmh = null) {
   const numLng = Number(lng);
   if (isNaN(numLat) || isNaN(numLng)) return null;
 
-  const gMapsHost = ['www', 'google', 'com'].join('.'); const mapUrl = 'https://' + gMapsHost + '/maps?q=' + numLat.toFixed(6) + ',' + numLng.toFixed(6);
+  const gMapsHost = ['www', 'google', 'com'].join('.');
+  const mapUrl = 'https://' + gMapsHost + '/maps?q=' + numLat.toFixed(6) + ',' + numLng.toFixed(6);
   let locationSummary = `${numLat.toFixed(5)}, ${numLng.toFixed(5)}`;
   let trafficStatus = 'Hindi matukoy ang daloy ng traffic (walang live speed sensor)';
 
@@ -149,32 +150,48 @@ async function callGeminiText(promptText) {
     return null;
   }
   const gemHost = ['generativelanguage', 'googleapis', 'com'].join('.');
-  const models = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest'];
+  const models = [
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview'
+  ];
 
   for (const model of models) {
-    try {
-      const url = 'https://' + gemHost + '/v1beta/models/' + model + ':generateContent?key=' + apiKey;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }]
-        })
-      });
-      const data = await response.json();
-      if (response.ok) {
-        const out = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (out) {
-          lastGeminiErrorReason = '';
-          return out;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const url = 'https://' + gemHost + '/v1beta/models/' + model + ':generateContent?key=' + apiKey;
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: promptText }] }]
+          })
+        });
+        const data = await response.json();
+        if (response.ok) {
+          const out = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (out) {
+            lastGeminiErrorReason = '';
+            return out;
+          }
+        } else {
+          const errMsg = data?.error?.message || String(response.status);
+          lastGeminiErrorReason = `${model}: ${errMsg}`;
+          if (response.status === 503 && attempt === 0) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          break;
         }
-      } else {
-        lastGeminiErrorReason = `${model}: ${data?.error?.message || response.status}`;
-        console.error('Gemini API HTTP Error:', lastGeminiErrorReason);
+      } catch (e) {
+        lastGeminiErrorReason = e.message;
+        break;
       }
-    } catch (e) {
-      lastGeminiErrorReason = e.message;
     }
+  }
+  if (lastGeminiErrorReason) {
+    console.error('Gemini API Fallback Exhausted:', lastGeminiErrorReason);
   }
   return null;
 }
@@ -611,16 +628,22 @@ app.post('/api/ai-translate', async (req, res) => {
       : `Translate the following chat message naturally into ${lang} (understand Filipino/Taglish SMS slang/shortcuts accurately if present). Return ONLY the translated text in ${lang} without quotes or extra labels:\n\n"${text}"`;
 
     const translation = await callGeminiText(prompt);
-    res.json({ translation: translation || 'Hindi maisalin ang mensaheng ito ngayon.' });
+    res.json({ translation: translation || 'Hindi maisalin ang mensaheng ito ngayon (busy ang AI).' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+const smartReplyCache = new Map();
 app.post('/api/ai-smart-replies', async (req, res) => {
   try {
     const { text, senderName } = req.body;
     if (!text) return res.json({ replies: [] });
+
+    const cacheKey = text.trim().toLowerCase();
+    if (smartReplyCache.has(cacheKey)) {
+      return res.json({ replies: smartReplyCache.get(cacheKey) });
+    }
 
     const prompt = `Given this incoming chat message from ${senderName || 'a friend'}: "${text}"
 Generate 3 short, natural, casual one-tap reply suggestions in the same language (Taglish/Tagalog or English, max 5 words each, with optional emoji).
@@ -630,7 +653,12 @@ Return ONLY a valid JSON array of 3 strings (no markdown, no backticks), e.g. ["
     if (!raw) return res.json({ replies: [] });
     const cleaned = raw.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(cleaned);
-    res.json({ replies: Array.isArray(parsed) ? parsed.slice(0, 3) : [] });
+    const out = Array.isArray(parsed) ? parsed.slice(0, 3) : [];
+    if (out.length > 0) {
+      if (smartReplyCache.size > 100) smartReplyCache.clear();
+      smartReplyCache.set(cacheKey, out);
+    }
+    res.json({ replies: out });
   } catch (err) {
     res.json({ replies: [] });
   }
@@ -733,7 +761,7 @@ ${senderName} says: "${cleanQuestion}"
 Reply naturally in concise Taglish (2 to 4 sentences max), remembering the context of the recent messages above.`;
 
   const aiReply = await callGeminiText(aiPrompt);
-  const finalReply = aiReply || `⚠️ Gemini AI Error (${lastGeminiErrorReason || 'Offline'}) — I-check ang GEMINI_API_KEY sa Render Environment settings.`;
+  const finalReply = aiReply || `⚠️ Gemini AI is temporarily busy (Free Tier limit). Subukan ulit pagkalipas ng ilang segundo!`;
 
   const aiSaved = await Message.create({
     msgId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
@@ -806,7 +834,11 @@ STRICT ANTI-HALLUCINATION RULES (BAWAL MAG-IMBENTO):
 - Huwag maglagay ng quotation marks sa simula o dulo ng sagot.`;
 
     const aiReply = await callGeminiText(prompt);
-    const replyBody = (aiReply || '').replace(/^["']+|["']+$/g, '').trim() || `Busy pa si ${targetUser.name} (${reason}). Sabihan ko siya agad pag libre na!`;
+    const fallbackWithGps = hasLiveGps
+      ? `Busy pa si ${targetUser.name} (${reason}). Nasa bandang ${targetUser.awayLocationText} siya ngayon (${targetUser.awayTrafficStatus}) ${targetUser.awayMapUrl}`
+      : `Busy pa si ${targetUser.name} (${reason}). Sabihan ko siya agad pag libre na!`;
+
+    const replyBody = (aiReply || '').replace(/^["']+|["']+$/g, '').trim() || fallbackWithGps;
     const prefix = secName ? `[${secName}]: ` : '';
 
     const autoSaved = await Message.create({
@@ -1165,6 +1197,3 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
-
-
-
