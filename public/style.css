@@ -681,3 +681,10 @@ body {
     border-left: none !important;
   }
 }
+
+.msg-row:has([id^='poll-box-']) { align-items: center !important; margin-bottom: 18px !important; }
+.msg-bubble:has([id^='poll-box-']) { max-width: 360px !important; width: 92% !important; padding: 15px 18px !important; border-radius: 20px !important; }
+[id^='poll-box-'] { width: 100% !important; min-width: 270px !important; max-width: 340px !important; }
+[id^='poll-box-'] > div:nth-child(2) { font-size: 16.5px !important; font-weight: 800 !important; margin-bottom: 8px !important; }
+[id^='poll-box-'] button { padding: 11px 13px !important; margin-top: 8px !important; border-radius: 12px !important; }
+[id^='poll-box-'] button span:first-child { font-size: 14px !important; font-weight: 700 !important; }
