@@ -283,6 +283,7 @@ function normalizeMessage(doc, emailToIdMap = {}) {
     image: m.image || '',
     gameData: m.gameData || null,
     poll: (m.poll && m.poll.question && Array.isArray(m.poll.options) && m.poll.options.length > 0) ? m.poll : null,
+    gameData: m.gameData || null,
     replyTo: m.replyTo && m.replyTo.text ? m.replyTo : null,
     pinned: Boolean(m.pinned),
     seenBy: Array.isArray(m.seenBy) ? m.seenBy : [],
@@ -1233,12 +1234,12 @@ app.get('/api/messages/:room', async (req, res) => {
         ]
       }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
     }
 
     if (String(roomParam).startsWith('group_')) {
       const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(400).lean();
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
     }
 
     const parts = roomParam.split('_');
@@ -1279,11 +1280,11 @@ app.get('/api/messages/:room', async (req, res) => {
         .limit(500)
         .lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
     }
 
     const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
-    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll));
+    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
   } catch (err) {
     console.error('Load messages error:', err.message);
     res.status(500).json([]);

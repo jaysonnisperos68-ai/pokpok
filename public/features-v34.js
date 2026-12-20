@@ -397,7 +397,7 @@
 
   window.launchChatGame = async function (gameType) {
     document.getElementById('miniGamesOverlay').style.display = 'none';
-    await fetch('/api/games/create', {
+    const gRes = await fetch('/api/games/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -408,7 +408,7 @@
         receiverId: String(activeChat.id),
         gameType
       })
-    });
+    }); if (!gRes.ok) { const ge = await gRes.json().catch(()=>({})); alert(ge.error || 'Game error'); }
   };
 
   window.sendGameMove = async function (e, msgId, payload) {
@@ -597,7 +597,7 @@
   };
 
   window.cancelPinUnlock = function () {
-    document.getElementById('pinLockOverlay').style.display = 'none';
+    document.getElementById('messagesArea').style.filter = 'none'; document.getElementById('pinLockOverlay').style.display = 'none';
     openChat('global', 'Global Messenger Room', '', '#0084ff', '');
   };
 
@@ -606,7 +606,7 @@
     const pins = getPinMap();
     if (pendingUnlockRoom && pins[pendingUnlockRoom] === entered) {
       unlockedPinRooms.add(pendingUnlockRoom);
-      document.getElementById('pinLockOverlay').style.display = 'none';
+      document.getElementById('messagesArea').style.filter = 'none'; document.getElementById('pinLockOverlay').style.display = 'none';
     } else {
       alert('❌ Maling PIN!');
     }
@@ -624,7 +624,7 @@
           pendingUnlockRoom = room;
           document.getElementById('chatPinInput').value = '';
           document.getElementById('pinLockModalTitle').textContent = `🔒 Locked: ${name}`;
-          document.getElementById('pinLockOverlay').style.display = 'flex';
+          document.getElementById('messagesArea').style.filter = 'blur(16px)'; document.getElementById('pinLockOverlay').style.display = 'flex';
         }
       }
     };
