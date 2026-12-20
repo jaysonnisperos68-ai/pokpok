@@ -55,6 +55,7 @@ const messageSchema = new mongoose.Schema({
   receiverId: { type: String, default: 'global' },
   text: { type: String, default: '' },
   image: { type: String, default: '' },
+  gameData: { type: mongoose.Schema.Types.Mixed, default: null },
   poll: {
     question: { type: String, default: '' },
     options: [{
@@ -280,6 +281,7 @@ function normalizeMessage(doc, emailToIdMap = {}) {
     receiverId: String(resolvedReceiverId),
     text: m.text || m.message || m.content || '',
     image: m.image || '',
+    gameData: m.gameData || null,
     poll: (m.poll && m.poll.question && Array.isArray(m.poll.options) && m.poll.options.length > 0) ? m.poll : null,
     replyTo: m.replyTo && m.replyTo.text ? m.replyTo : null,
     pinned: Boolean(m.pinned),
@@ -1494,6 +1496,8 @@ io.on('connection', (socket) => {
 app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
+
+require('./features-v34')({ app, io, mongoose, Message, callGeminiText, normalizeMessage, getPrivateRoom, isGroupRoom });
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
