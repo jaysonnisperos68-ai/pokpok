@@ -692,8 +692,8 @@ app.post('/api/chat-relation', async (req, res) => {
       if (parts.length === 2) {
         const [id1, id2] = parts;
         await Message.deleteMany({
-          \$or: [
-            { room: { \$in: [`${id1}_${id2}`, `${id2}_${id1}`] } },
+          $or: [
+            { room: { $in: [`${id1}_${id2}`, `${id2}_${id1}`] } },
             { senderId: id1, receiverId: id2 },
             { senderId: id2, receiverId: id1 }
           ]
