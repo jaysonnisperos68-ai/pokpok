@@ -630,9 +630,9 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
     awayCooldownMap.set(pairKey, Date.now());
     const reason = targetUser.awayReason || 'Busy ngayon';
     const userMsg = text ? `"${text}"` : '[Nagpadala ng photo]';
-    const prompt = `Ikaw ang personal AI chat assistant ni ${targetUser.name}. Naka-set ang status niya ngayon sa: "${reason}".\nNag-message si ${senderName} ng: ${userMsg}.\nGumawa ng maikli at natural na reply sa Taglish (1 hanggang 2 pangungusap lang) na parang si ${targetUser.name} mismo ang nagsasalita. Sabihin mong busy ka dahil sa status mo ngayon at babalikan mo siya kapag libre ka na. Huwag mag-imbento ng oras o pangako kung hindi nakalagay sa status.`;
+    const prompt = `Ikaw ang personal AI chat assistant ni ${targetUser.name}. Naka-set ang status niya ngayon sa: "${reason}".\nNag-message si ${senderName} ng: ${userMsg}.\nGumawa ng maikli, natural, at MAGALANG na reply sa Taglish (1 hanggang 2 pangungusap lang) na parang si ${targetUser.name} mismo ang nagsasalita. Ibagay ang lambing o paggalang sa tono ng nag-message (halimbawa kung may "lab", "po", o nagmamalasakit, sumagot nang warm at appreciative). Kung medyo matigas ang status reason, i-rephrase ito nang magalang para hindi maka-offend. Huwag maglagay ng quotation marks sa sagot at huwag mag-imbento ng oras.`;
     const aiReply = await callGeminiText(prompt);
-    const replyBody = aiReply || `Busy ako ngayon (${reason}). Balikan kita kapag libre na ako!`;
+    const replyBody = (aiReply || "").replace(/^["\x27]+|["\x27]+$/g, "").trim() || `Busy ako ngayon (${reason}). Balikan kita kapag libre na ako!`;
     const autoSaved = await Message.create({
       msgId: 'away_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       room,
@@ -988,4 +988,5 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
 
