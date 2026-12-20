@@ -57,6 +57,21 @@
           <span>📥 Download Current Chat (.txt)</span>
           <span style="color:var(--text-sub);">›</span>
         </button>
+
+        <div style="padding:10px 12px; background:var(--bg-input); border-radius:12px; display:flex; flex-direction:column; gap:6px;">
+          <label for="preferredTranslateLangSelect" style="font-size:12.5px; font-weight:700; color:var(--text-main);">🌐 Translation Language (Pag pinindot ang Translate)</label>
+          <select id="preferredTranslateLangSelect" onchange="savePreferredTranslateLang(this.value)" style="width:100%; padding:9px 10px; border-radius:10px; border:1px solid var(--border); background:var(--bg-main); color:var(--text-main); font-size:13px;">
+            <option value="auto">🔄 Auto (Tagalog ↔ English)</option>
+            <option value="Tagalog">🇵🇭 Tagalog / Filipino</option>
+            <option value="English">🇺🇸 English</option>
+            <option value="Korean">🇰🇷 Korean (한국어)</option>
+            <option value="Japanese">🇯🇵 Japanese (日本語)</option>
+            <option value="Spanish">🇪🇸 Spanish (Español)</option>
+            <option value="Chinese">🇨🇳 Chinese (中文)</option>
+            <option value="Arabic">🇸🇦 Arabic (العربية)</option>
+            <option value="Bisaya">🇵🇭 Bisaya / Cebuano</option>
+          </select>
+        </div>
       </div>
       <div id="adminModerationSection" style="display:none; margin-top:12px; border-top:1px solid rgba(128,128,128,0.2); padding-top:12px;">
         <h4 style="font-size:14px; color:#0084ff; margin-bottom:4px;">🛡️ Creator User Management</h4>
@@ -306,6 +321,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=67"></script>
+  <script src="app.js?v=68"></script>
 </body>
 </html>

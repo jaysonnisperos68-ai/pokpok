@@ -7,6 +7,7 @@ let onlineUserIds = [];
 let activeChat = { id: 'global', name: 'Global Messenger Room', avatar: '', color: '#0084ff' };
 let currentRoomRelation = { status: 'accepted', requesterId: '', receiverId: '', blockedBy: '' };
 let currentRoomTheme = { bubbleColor: '#0084ff', bgStyle: '', bgImage: '', customHtml: '', aiPrompt: '', effectType: '', effectEmoji: '', ringtone: 'classic', ringtoneAudio: '' };
+let preferredTranslateLang = localStorage.getItem('preferredTranslateLang') || 'auto';
 let aiCanvasAnimId = null;
 let authMode = 'login';
 let forwardMessageText = '';
@@ -18,8 +19,15 @@ var isCurrentlyTyping = false;
 
 window.addEventListener('DOMContentLoaded', () => {
   if (localStorage.getItem('darkMode') === 'true') document.body.classList.add('dark-mode');
+  const langSel = document.getElementById('preferredTranslateLangSelect');
+  if (langSel) langSel.value = preferredTranslateLang;
   if (currentUser && currentUser._id) initAppAfterAuth();
 });
+
+function savePreferredTranslateLang(lang) {
+  preferredTranslateLang = lang || 'auto';
+  localStorage.setItem('preferredTranslateLang', preferredTranslateLang);
+}
 
 function setAuthMode(mode) {
   authMode = mode;
@@ -309,16 +317,19 @@ function cancelReplyQuote() {
 async function translateMessageBubble(msgId, text) {
   const slot = document.getElementById(`trans-slot-${msgId}`);
   if (!slot || !text) return;
+  const targetLang = preferredTranslateLang || 'auto';
+  const labelHint = targetLang === 'auto' ? 'Translating...' : `Translating to ${targetLang}...`;
   slot.style.display = 'block';
-  slot.textContent = '🌐 Translating...';
+  slot.textContent = `🌐 ${labelHint}`;
   try {
     const res = await fetch('/api/ai-translate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text })
+      body: JSON.stringify({ text, targetLang })
     });
     const data = await res.json();
-    slot.textContent = `🌐 ${data.translation || 'Hindi maisalin.'}`;
+    const tag = targetLang === 'auto' ? '🌐' : `🌐 (${targetLang})`;
+    slot.textContent = `${tag} ${data.translation || 'Hindi maisalin.'}`;
   } catch (e) {
     slot.textContent = '🌐 Error sa pagsasalin.';
   }
@@ -1038,6 +1049,9 @@ function openSettingsModal() {
   const modal = document.getElementById('settingsOverlay');
   if (!modal) return;
   modal.style.display = 'flex';
+
+  const langSel = document.getElementById('preferredTranslateLangSelect');
+  if (langSel) langSel.value = preferredTranslateLang || 'auto';
 
   const isCreator = currentUser && (currentUser.email || '').toLowerCase().trim() === ADMIN_EMAIL;
   const adminSec = document.getElementById('adminModerationSection');
