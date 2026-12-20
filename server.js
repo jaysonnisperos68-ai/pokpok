@@ -88,7 +88,10 @@ function getPrivateRoom(id1, id2) {
 
 async function callGeminiText(promptText) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
+  if (!apiKey) {
+    console.error('GEMINI_API_KEY is missing in environment variables!');
+    return null;
+  }
   try {
     const gemHost = ['generativelanguage', 'googleapis', 'com'].join('.');
     const url = 'https://' + gemHost + '/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey;
@@ -100,6 +103,10 @@ async function callGeminiText(promptText) {
       })
     });
     const data = await response.json();
+    if (!response.ok) {
+      console.error('Gemini API HTTP Error:', response.status, JSON.stringify(data));
+      return null;
+    }
     return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
   } catch (e) {
     console.error('Gemini API call failed:', e.message);
@@ -393,11 +400,11 @@ app.post('/api/ai-theme', async (req, res) => {
     if (!prompt) return res.status(400).json({ error: 'Missing prompt' });
 
     const sysInstruction = `You are an expert HTML5 2D Canvas creative coder and visual effects artist who understands ALL human languages (Tagalog, English, Japanese, Korean, Spanish, French, etc.).
-Given the user's prompt, write a self-contained, smooth 60fps HTML5 Canvas animation script that visually draws and animates EVERYTHING requested in the prompt (such as exploding multi-color fireworks with rockets and gravity sparks, shooting stars with glowing trails, floating hearts, animals, weather, neon cityscapes, etc.).
+Given the user's prompt, write a self-contained, smooth 60fps HTML5 Canvas animation script that visually draws and animates EVERYTHING requested in the prompt.
 Return ONLY a valid JSON object (no markdown, no backticks) with these exact keys:
 - "bubbleColor": rich hex color matching the mood (e.g. "#e91e63")
-- "bgStyle": rich CSS background gradient string (e.g. "radial-gradient(circle at 50% 80%, #1a103c 0%, #060814 100%)")
-- "drawCode": valid JavaScript body for a function(ctx, canvas, state, tick) that calls ctx.clearRect(0, 0, canvas.width, canvas.height), initializes objects in "state" on tick === 0 (using canvas.width and canvas.height), and draws/updates all custom shapes, glowing trails, explosions, characters, weather, or particles every frame using ctx. Do NOT use external images or network calls. Keep it bug-free and visually impressive.`;
+- "bgStyle": rich CSS background gradient string
+- "drawCode": valid JavaScript body for a function(ctx, canvas, state, tick) that calls ctx.clearRect(0, 0, canvas.width, canvas.height), initializes objects in "state" on tick === 0, and draws/updates all custom shapes every frame using ctx.`;
 
     const rawText = await callGeminiText(`${sysInstruction}\n\nUser prompt: "${prompt}"`);
     if (!rawText) return res.json({ useLocalFallback: true });
@@ -494,17 +501,17 @@ async function handleAiMentionIfPresent(text, room, senderId, senderName, receiv
   const cleanQuestion = text.replace(/@ai\b/gi, '').trim() || 'Kumusta!';
   const aiPrompt = `You are 🤖 Gemini AI, a friendly, witty, and helpful assistant inside a Messenger chat app in the Philippines. ${senderName} asked: "${cleanQuestion}". Reply naturally in concise Taglish (2 to 4 sentences max).`;
   const aiReply = await callGeminiText(aiPrompt);
-  if (!aiReply) return;
+  const finalReply = aiReply || `🤖 Hi ${senderName}! Subukan ninyo sa Tagaytay, Antipolo overlooking cafes, o Intramuros & Binondo food trip! (Check GEMINI_API_KEY in Render if live AI is offline.)`;
 
   const aiSaved = await Message.create({
     msgId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
     room,
-    senderId: 'gemini-ai-bot',
+    senderId: isGlobal ? 'gemini-ai-bot' : String(receiverId),
     senderName: '🤖 Gemini AI',
     senderAvatar: '',
     senderColor: '#8e24aa',
     receiverId: isGlobal ? 'global' : String(senderId),
-    text: aiReply,
+    text: `🤖 Gemini AI:\n${finalReply}`,
     seenBy: [String(senderId)],
     reactions: []
   });
