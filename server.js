@@ -630,7 +630,18 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
     awayCooldownMap.set(pairKey, Date.now());
     const reason = targetUser.awayReason || 'Busy ngayon';
     const userMsg = text ? `"${text}"` : '[Nagpadala ng photo]';
-    const prompt = `Ikaw ang personal AI chat assistant ni ${targetUser.name}. Naka-set ang status niya ngayon sa: "${reason}".\nNag-message si ${senderName} ng: ${userMsg}.\nGumawa ng maikli, natural, at MAGALANG na reply sa Taglish (1 hanggang 2 pangungusap lang) na parang si ${targetUser.name} mismo ang nagsasalita. Ibagay ang lambing o paggalang sa tono ng nag-message (halimbawa kung may "lab", "po", o nagmamalasakit, sumagot nang warm at appreciative). Kung medyo matigas ang status reason, i-rephrase ito nang magalang para hindi maka-offend. Huwag maglagay ng quotation marks sa sagot at huwag mag-imbento ng oras.`;
+        const secName = (targetUser.secretaryName || '').trim();
+    const personaLine = secName
+      ? `Ikaw si ${secName}, ang totoong personal secretary/assistant ni ${targetUser.name}.`
+      : `Ikaw ang totoong personal secretary/assistant ni ${targetUser.name}.`;
+    const prompt = `${personaLine} Kasalukuyang busy si ${targetUser.name} dahil: "${reason}".
+Nag-message si ${senderName} sa chat ng: ${userMsg}.
+Sumagot ka na parang TOTOONG TAO sa Messenger sa Pilipinas (casual, warm, at natural na Taglish, 1 hanggang 2 maiikling pangungusap lang).
+Mga rules para hindi halatang AI:
+- Huwag gumamit ng robotic o pormal na salita tulad ng "Kasalukuyan", "Paumanhin", "Ipagpaumanhin", "Bilang isang assistant", o bullet points.
+- Gumamit ng natural na chat phrasing sa Pinoy (hal. "Ay hello po! Si ${secName || 'assistant'} po ito, pasensya na busy pa kasi si ${targetUser.name} sa ${reason}, pero sabihan ko siya agad pagka-out/libre niya 😊").
+- Kung sweet o partner ang tono ng nag-message (may "lab", "babe", "po", etc.), maging extra magalang at maalaga sa pagsagot.
+- Huwag maglagay ng quotation marks sa simula o dulo ng sagot at huwag mag-imbento ng eksaktong oras.`;
     const aiReply = await callGeminiText(prompt);
     const replyBody = (aiReply || "").replace(/^["\x27]+|["\x27]+$/g, "").trim() || `Busy ako ngayon (${reason}). Balikan kita kapag libre na ako!`;
     const autoSaved = await Message.create({
@@ -641,7 +652,7 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
       senderAvatar: targetUser.avatar || '',
       senderColor: targetUser.color || '#0084ff',
       receiverId: String(senderId),
-      text: `🤖 [AI Auto-Reply]: ${replyBody}`,
+      text: `${secName ? `[${secName}]: ` : ""}${replyBody}`,
       seenBy: [String(receiverId)],
       reactions: []
     });
@@ -988,5 +999,6 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
 
 

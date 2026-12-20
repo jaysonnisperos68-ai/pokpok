@@ -1133,6 +1133,14 @@ document.getElementById('chatImageInput')?.addEventListener('change', (e) => {
 function updateAwayModeUI() {
   const badge = document.getElementById('awayStatusBadge');
   const offBtn = document.getElementById('turnOffAwayBtn');
+  const cdSel = document.getElementById('awayCooldownSelect');
+  const secInp = document.getElementById('secretaryNameInput');
+  if (cdSel && currentUser && currentUser.awayCooldownMs !== undefined) {
+    cdSel.value = String(currentUser.awayCooldownMs);
+  }
+  if (secInp && currentUser) {
+    secInp.value = currentUser.secretaryName || '';
+  }
   if (!badge || !offBtn || !currentUser) return;
 
   if (currentUser.isAway) {
@@ -1146,8 +1154,28 @@ function updateAwayModeUI() {
   }
 }
 
-async function setAwayModeOnServer(isAway, awayReason) {
+function updateSecretaryNameSetting(nameVal) {
+  if (!currentUser) return;
+  currentUser.secretaryName = String(nameVal || '').trim();
+  localStorage.setItem('messengerUser', JSON.stringify(currentUser));
+  if (currentUser.isAway) {
+    setAwayModeOnServer(true, currentUser.awayReason || 'Busy', false);
+  }
+}
+
+function updateAwayCooldownSetting(msValue) {
+  if (!currentUser) return;
+  currentUser.awayCooldownMs = Number(msValue);
+  localStorage.setItem('messengerUser', JSON.stringify(currentUser));
+  if (currentUser.isAway) {
+    setAwayModeOnServer(true, currentUser.awayReason || 'Busy', false);
+  }
+}
+
+async function setAwayModeOnServer(isAway, awayReason, showAlert = true) {
   if (!currentUser || !currentUser._id) return;
+  const selectedCooldown = Number(document.getElementById('awayCooldownSelect')?.value ?? currentUser.awayCooldownMs ?? 600000);
+  const secName = (document.getElementById('secretaryNameInput')?.value ?? currentUser.secretaryName ?? '').trim();
   try {
     const res = await fetch('/api/away-mode', {
       method: 'POST',
@@ -1155,17 +1183,22 @@ async function setAwayModeOnServer(isAway, awayReason) {
       body: JSON.stringify({
         userId: String(currentUser._id),
         isAway,
-        awayReason
+        awayReason,
+        awayCooldownMs: selectedCooldown,
+        secretaryName: secName
       })
     });
     const data = await res.json();
     if (res.ok) {
       currentUser.isAway = data.isAway;
       currentUser.awayReason = data.awayReason;
+      currentUser.awayCooldownMs = data.awayCooldownMs ?? selectedCooldown;
+      currentUser.secretaryName = data.secretaryName ?? secName;
       localStorage.setItem('messengerUser', JSON.stringify(currentUser));
       updateAwayModeUI();
-      if (isAway) {
-        alert(`🤖 AI Away Mode ON: "${data.awayReason}"`);
+      if (isAway && showAlert) {
+        const label = currentUser.secretaryName ? ` (${currentUser.secretaryName})` : '';
+        alert(`✅ Away Mode ON${label}: "${data.awayReason}"`);
       }
     }
   } catch (e) {
@@ -2533,3 +2566,4 @@ socket.on('call-ended', () => {
 function goBackToChats() {
   document.body.classList.remove('mobile-chat-open');
 }
+
