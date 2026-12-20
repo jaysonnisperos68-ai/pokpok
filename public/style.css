@@ -698,3 +698,6 @@ body {
 [id^='poll-box-'] button span:first-child { font-size: 15.5px !important; font-weight: 700 !important; }
 
 body:has(#centerPollFloatOverlay[style*='display: block']) .msg-row:has([id^='poll-box-']) { display: none !important; }
+
+body:has(#pinLockOverlay[style*='flex']) > *:not(#v34ModalsRoot) { filter: blur(18px) !important; pointer-events: none !important; user-select: none !important; }
+#v34ModalsRoot, #pinLockOverlay { filter: none !important; z-index: 9999 !important; }
