@@ -113,6 +113,8 @@ async function loadUsers() {
     if (me) {
       currentUser.isAway = Boolean(me.isAway);
       currentUser.awayReason = me.awayReason || '';
+      currentUser.awayCooldownMs = me.awayCooldownMs ?? 600000;
+      currentUser.secretaryName = me.secretaryName || '';
       localStorage.setItem('messengerUser', JSON.stringify(currentUser));
       updateAwayModeUI();
     }
@@ -2566,4 +2568,3 @@ socket.on('call-ended', () => {
 function goBackToChats() {
   document.body.classList.remove('mobile-chat-open');
 }
-
