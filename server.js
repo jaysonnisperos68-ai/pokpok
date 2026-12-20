@@ -38,7 +38,11 @@ const userSchema = new mongoose.Schema({
   isAway: { type: Boolean, default: false },
   awayReason: { type: String, default: '' },
   awayCooldownMs: { type: Number, default: 600000 },
-  secretaryName: { type: String, default: '' }
+  secretaryName: { type: String, default: '' },
+  awayLocationText: { type: String, default: '' },
+  awayMapUrl: { type: String, default: '' },
+  awayTrafficStatus: { type: String, default: '' },
+  awayGpsUpdatedAt: { type: Date, default: null }
 }, { timestamps: true, strict: false });
 
 const messageSchema = new mongoose.Schema({
@@ -89,6 +93,51 @@ const ChatRelation = mongoose.model('ChatRelation', chatRelationSchema);
 
 function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
+}
+
+async function resolveRealLocationFromCoords(lat, lng, speedKmh = null) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  if (isNaN(numLat) || isNaN(numLng)) return null;
+
+  const mapUrl = `https://google.com{numLat.toFixed(6)},${numLng.toFixed(6)}`;
+  let locationSummary = `${numLat.toFixed(5)}, ${numLng.toFixed(5)}`;
+  let trafficStatus = 'Hindi matukoy ang daloy ng traffic (walang live speed sensor)';
+
+  if (typeof speedKmh === 'number' && !isNaN(speedKmh)) {
+    if (speedKmh <= 5) {
+      trafficStatus = `Halos nakahinto / heavy traffic (${speedKmh} km/h)`;
+    } else if (speedKmh <= 20) {
+      trafficStatus = `Mabagal ang usad / moderate traffic (${speedKmh} km/h)`;
+    } else {
+      trafficStatus = `Maluwag / tuloy-tuloy ang takbo (${speedKmh} km/h)`;
+    }
+  }
+
+  try {
+    const osmHost = ['nominatim', 'openstreetmap', 'org'].join('.');
+    const geoUrl = `https://${osmHost}/reverse?format=jsonv2&lat=${numLat}&lon=${numLng}&zoom=17&addressdetails=1`;
+    const geoRes = await fetch(geoUrl, {
+      headers: {
+        'User-Agent': 'MessengerChatApp/1.0',
+        'Accept-Language': 'en'
+      }
+    });
+    if (geoRes.ok) {
+      const geoData = await geoRes.json();
+      const addr = geoData.address || {};
+      const road = addr.road || addr.pedestrian || addr.suburb || addr.neighbourhood || addr.village || '';
+      const city = addr.city || addr.town || addr.municipality || addr.state || '';
+      const parts = [road, city].filter(Boolean);
+      if (parts.length > 0) {
+        locationSummary = parts.join(', ');
+      } else if (geoData.display_name) {
+        locationSummary = geoData.display_name.split(',').slice(0, 3).join(',').trim();
+      }
+    }
+  } catch (e) {}
+
+  return { locationSummary, mapUrl, trafficStatus };
 }
 
 let lastGeminiErrorReason = '';
@@ -226,7 +275,8 @@ app.post('/api/register', async (req, res) => {
         isAway: false,
         awayReason: '',
         awayCooldownMs: 600000,
-        secretaryName: ''
+        secretaryName: '',
+        awayLocationText: ''
       }
     });
   } catch (err) {
@@ -266,7 +316,8 @@ app.post('/api/login', async (req, res) => {
         isAway: Boolean(user.isAway),
         awayReason: user.awayReason || '',
         awayCooldownMs: user.awayCooldownMs ?? 600000,
-        secretaryName: user.secretaryName || ''
+        secretaryName: user.secretaryName || '',
+        awayLocationText: user.awayLocationText || ''
       }
     });
   } catch (err) {
@@ -276,7 +327,7 @@ app.post('/api/login', async (req, res) => {
 
 app.get('/api/users', async (req, res) => {
   try {
-    const users = await User.find({}, '_id name username email avatar color isAway awayReason awayCooldownMs secretaryName').lean();
+    const users = await User.find({}, '_id name username email avatar color isAway awayReason awayCooldownMs secretaryName awayLocationText').lean();
     const formatted = users
       .map((u) => ({
         _id: u._id,
@@ -287,7 +338,8 @@ app.get('/api/users', async (req, res) => {
         isAway: Boolean(u.isAway),
         awayReason: u.awayReason || '',
         awayCooldownMs: u.awayCooldownMs ?? 600000,
-        secretaryName: u.secretaryName || ''
+        secretaryName: u.secretaryName || '',
+        awayLocationText: u.awayLocationText || ''
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     res.json(formatted);
@@ -331,23 +383,67 @@ app.post('/api/avatar', async (req, res) => {
   }
 });
 
+app.post('/api/away-location', async (req, res) => {
+  try {
+    const { userId, lat, lng, speedKmh, clearGps } = req.body;
+    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+
+    if (clearGps) {
+      await User.findByIdAndUpdate(userId, {
+        awayLocationText: '',
+        awayMapUrl: '',
+        awayTrafficStatus: '',
+        awayGpsUpdatedAt: null
+      });
+      return res.json({ locationSummary: '' });
+    }
+
+    const resolved = await resolveRealLocationFromCoords(lat, lng, speedKmh);
+    if (!resolved) return res.status(400).json({ error: 'Invalid coordinates' });
+
+    await User.findByIdAndUpdate(userId, {
+      awayLocationText: resolved.locationSummary,
+      awayMapUrl: resolved.mapUrl,
+      awayTrafficStatus: resolved.trafficStatus,
+      awayGpsUpdatedAt: new Date()
+    });
+
+    res.json(resolved);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/away-mode', async (req, res) => {
   try {
-    const { userId, isAway, awayReason, awayCooldownMs, secretaryName } = req.body;
+    const { userId, isAway, awayReason, awayCooldownMs, secretaryName, gps } = req.body;
     if (!userId) return res.status(400).json({ error: 'Missing userId' });
     const parsedCd = (awayCooldownMs === 0 || awayCooldownMs === '0') ? 0 : (Number(awayCooldownMs) || 600000);
     const cleanSec = secretaryName !== undefined ? String(secretaryName).replace(/[:]+$/, '').trim() : '';
 
-    const updated = await User.findByIdAndUpdate(
-      userId,
-      {
-        isAway: Boolean(isAway),
-        awayReason: isAway ? String(awayReason || 'Busy') : '',
-        awayCooldownMs: parsedCd,
-        secretaryName: cleanSec
-      },
-      { new: true }
-    );
+    const updateFields = {
+      isAway: Boolean(isAway),
+      awayReason: isAway ? String(awayReason || 'Busy') : '',
+      awayCooldownMs: parsedCd,
+      secretaryName: cleanSec
+    };
+
+    if (!isAway) {
+      updateFields.awayLocationText = '';
+      updateFields.awayMapUrl = '';
+      updateFields.awayTrafficStatus = '';
+      updateFields.awayGpsUpdatedAt = null;
+    } else if (gps && gps.lat && gps.lng) {
+      const resolved = await resolveRealLocationFromCoords(gps.lat, gps.lng, gps.speedKmh);
+      if (resolved) {
+        updateFields.awayLocationText = resolved.locationSummary;
+        updateFields.awayMapUrl = resolved.mapUrl;
+        updateFields.awayTrafficStatus = resolved.trafficStatus;
+        updateFields.awayGpsUpdatedAt = new Date();
+      }
+    }
+
+    const updated = await User.findByIdAndUpdate(userId, updateFields, { new: true });
     if (!updated) return res.status(404).json({ error: 'User not found' });
 
     io.emit('user-away-updated', {
@@ -360,13 +456,13 @@ app.post('/api/away-mode', async (req, res) => {
       isAway: Boolean(updated.isAway),
       awayReason: updated.awayReason || '',
       awayCooldownMs: updated.awayCooldownMs ?? 600000,
-      secretaryName: updated.secretaryName || ''
+      secretaryName: updated.secretaryName || '',
+      awayLocationText: updated.awayLocationText || ''
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
-
 app.get('/api/chat-relation/:room', async (req, res) => {
   try {
     const rel = await getOrInitRelation(req.params.room);
@@ -539,6 +635,7 @@ Return ONLY a valid JSON array of 3 strings (no markdown, no backticks), e.g. ["
     res.json({ replies: [] });
   }
 });
+
 app.get('/api/link-preview', async (req, res) => {
   try {
     const targetUrl = req.query.url;
@@ -663,6 +760,9 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
     if (senderUser && senderUser.isAway) {
       senderUser.isAway = false;
       senderUser.awayReason = '';
+      senderUser.awayLocationText = '';
+      senderUser.awayMapUrl = '';
+      senderUser.awayTrafficStatus = '';
       await senderUser.save();
       io.emit('user-away-updated', { userId: String(senderUser._id), isAway: false, awayReason: '' });
     }
@@ -683,6 +783,14 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
     const secName = (targetUser.secretaryName || '').replace(/[:]+$/, '').trim();
     const userMsg = text ? `"${text}"` : '[Nagpadala ng photo]';
 
+    const hasLiveGps = Boolean(targetUser.awayLocationText && targetUser.awayGpsUpdatedAt && (Date.now() - new Date(targetUser.awayGpsUpdatedAt).getTime() < 30 * 60 * 1000));
+    const gpsFactBlock = hasLiveGps
+      ? `VERIFIED LIVE GPS DATA (100% TOTOO):
+- Eksaktong lokasyon ngayon: ${targetUser.awayLocationText}
+- Daloy ng traffic / bilis: ${targetUser.awayTrafficStatus || 'Hindi matukoy'}
+- Google Maps Link: ${targetUser.awayMapUrl}`
+      : `VERIFIED LIVE GPS DATA: WALANG NAKA-SHARE NA LIVE GPS LOCATION NGAYON.`;
+
     const recentDocs = await Message.find({ room }).sort({ createdAt: -1 }).limit(6).lean();
     const recentHistory = recentDocs.reverse().map((m) => `${m.senderName || 'User'}: ${m.text || '[Photo]'}`).join('\n');
 
@@ -691,17 +799,21 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
       : `Ikaw ang totoong personal secretary/assistant ni ${targetUser.name}.`;
 
     const prompt = `${personaLine} Kasalukuyang busy si ${targetUser.name} dahil: "${reason}".
+
+${gpsFactBlock}
+
 Recent chat history sa room:
 ${recentHistory}
 
 Latest message mula kay ${senderName}: ${userMsg}
 
 Sumagot ka na parang TOTOONG TAO sa Messenger sa Pilipinas (casual, warm, at natural na Taglish, 1 hanggang 2 maiikling pangungusap lang).
-Mga rules:
+STRICT ANTI-HALLUCINATION RULES (BAWAL MAG-IMBENTO):
+- BAWAL MAG-IMBENTO ng lugar, kalsada, barangay, traffic condition, o ETA kung nakalagay sa itaas na "WALANG NAKA-SHARE NA LIVE GPS LOCATION NGAYON". Kung tinatanong kung nasaan siya o kung traffic, sabihin nang tapat na naka-off ang live GPS ni ${targetUser.name} kaya hindi mo nakikita ang eksaktong lokasyon o traffic ngayon.
+- Kung MAY VERIFIED LIVE GPS DATA sa itaas at tinanong kung nasaan siya o kung traffic, ibigay ONLY ang eksaktong lugar at traffic status na nakasulat doon (pwede mong isama ang Google Maps link kung tinatanong kung nasaan siya).
 - Kung tinatanong ang pangalan mo, sabihin mong ikaw si "${secName || 'assistant ni ' + targetUser.name}".
 - Kung nagpakilala ka na sa recent chat history sa itaas, HUWAG nang ulitin ang "Ay hello po! Si ... po ito" — sumagot na nang direkta sa tanong niya.
 - Huwag gumamit ng robotic words tulad ng "Kasalukuyan", "Paumanhin", o "Bilang isang assistant".
-- Kung sweet o partner ang tono ng nag-message (may "lab", "babe", "po", etc.), maging extra magalang at maalaga.
 - Huwag maglagay ng quotation marks sa simula o dulo ng sagot.`;
 
     const aiReply = await callGeminiText(prompt);
@@ -726,7 +838,6 @@ Mga rules:
     console.error('Away Auto-Reply Error:', err.message);
   }
 }
-
 app.post('/api/messages', async (req, res) => {
   try {
     const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = req.body;
@@ -785,6 +896,7 @@ app.post('/api/messages', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
 app.get('/api/messages/:room', async (req, res) => {
   try {
     const roomParam = req.params.room;

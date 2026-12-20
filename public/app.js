@@ -14,6 +14,9 @@ let forwardMessageText = '';
 let activeReplyQuote = null;
 let activeSheetMessage = null;
 let currentPinnedMsgId = '';
+let gpsWatchId = null;
+let liveGpsEnabled = false;
+let latestGpsData = null;
 var typingTimeout = null;
 var isCurrentlyTyping = false;
 
@@ -73,6 +76,7 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
 
 function logoutAccount() {
   if (!confirm('Mag-log out sa account?')) return;
+  stopLiveGpsWatcher();
   localStorage.removeItem('messengerUser');
   location.reload();
 }
@@ -115,6 +119,7 @@ async function loadUsers() {
       currentUser.awayReason = me.awayReason || '';
       currentUser.awayCooldownMs = me.awayCooldownMs ?? 600000;
       currentUser.secretaryName = me.secretaryName || '';
+      currentUser.awayLocationText = me.awayLocationText || '';
       localStorage.setItem('messengerUser', JSON.stringify(currentUser));
       updateAwayModeUI();
     }
@@ -1132,6 +1137,96 @@ document.getElementById('chatImageInput')?.addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 
+function updateLiveGpsUI() {
+  const btn = document.getElementById('shareGpsBtn');
+  const txt = document.getElementById('liveGpsStatusText');
+  if (!btn || !txt) return;
+
+  if (liveGpsEnabled) {
+    btn.textContent = '🟢 GPS Live';
+    btn.style.background = '#00c853';
+    btn.style.color = '#000';
+    txt.textContent = currentUser?.awayLocationText
+      ? `📍 Live: ${currentUser.awayLocationText}`
+      : '📡 Kinukuha ang eksaktong GPS location...';
+  } else {
+    btn.textContent = '📡 Enable GPS';
+    btn.style.background = '#0084ff';
+    btn.style.color = '#fff';
+    txt.textContent = "GPS Off — Hindi magsasabi ng lugar ang secretary hangga't naka-off ito.";
+  }
+}
+
+function stopLiveGpsWatcher() {
+  if (gpsWatchId !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(gpsWatchId);
+    gpsWatchId = null;
+  }
+  liveGpsEnabled = false;
+  latestGpsData = null;
+  updateLiveGpsUI();
+}
+
+function toggleLiveGpsSharing() {
+  if (liveGpsEnabled) {
+    stopLiveGpsWatcher();
+    if (currentUser && currentUser._id) {
+      fetch('/api/away-location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: String(currentUser._id), clearGps: true })
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  if (!navigator.geolocation) {
+    alert('Hindi suportado ng browser na ito ang GPS location.');
+    return;
+  }
+
+  liveGpsEnabled = true;
+  updateLiveGpsUI();
+
+  let lastSentAt = 0;
+  gpsWatchId = navigator.geolocation.watchPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const speedMs = pos.coords.speed;
+      const speedKmh = (typeof speedMs === 'number' && !isNaN(speedMs)) ? Math.round(speedMs * 3.6) : null;
+      latestGpsData = { lat, lng, speedKmh };
+
+      if (Date.now() - lastSentAt < 12000) return;
+      lastSentAt = Date.now();
+
+      try {
+        const res = await fetch('/api/away-location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: String(currentUser._id),
+            lat,
+            lng,
+            speedKmh
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.locationSummary) {
+          currentUser.awayLocationText = data.locationSummary;
+          localStorage.setItem('messengerUser', JSON.stringify(currentUser));
+          updateLiveGpsUI();
+        }
+      } catch (e) {}
+    },
+    (err) => {
+      alert('GPS Permission Denied o mahina ang signal: ' + err.message);
+      stopLiveGpsWatcher();
+    },
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+  );
+}
+
 function updateAwayModeUI() {
   const badge = document.getElementById('awayStatusBadge');
   const offBtn = document.getElementById('turnOffAwayBtn');
@@ -1143,6 +1238,7 @@ function updateAwayModeUI() {
   if (secInp && currentUser) {
     secInp.value = currentUser.secretaryName || '';
   }
+  updateLiveGpsUI();
   if (!badge || !offBtn || !currentUser) return;
 
   if (currentUser.isAway) {
@@ -1178,6 +1274,8 @@ async function setAwayModeOnServer(isAway, awayReason, showAlert = true) {
   if (!currentUser || !currentUser._id) return;
   const selectedCooldown = Number(document.getElementById('awayCooldownSelect')?.value ?? currentUser.awayCooldownMs ?? 600000);
   const secName = (document.getElementById('secretaryNameInput')?.value ?? currentUser.secretaryName ?? '').trim();
+  if (!isAway) stopLiveGpsWatcher();
+
   try {
     const res = await fetch('/api/away-mode', {
       method: 'POST',
@@ -1187,7 +1285,8 @@ async function setAwayModeOnServer(isAway, awayReason, showAlert = true) {
         isAway,
         awayReason,
         awayCooldownMs: selectedCooldown,
-        secretaryName: secName
+        secretaryName: secName,
+        gps: isAway ? latestGpsData : null
       })
     });
     const data = await res.json();
@@ -1196,6 +1295,7 @@ async function setAwayModeOnServer(isAway, awayReason, showAlert = true) {
       currentUser.awayReason = data.awayReason;
       currentUser.awayCooldownMs = data.awayCooldownMs ?? selectedCooldown;
       currentUser.secretaryName = data.secretaryName ?? secName;
+      currentUser.awayLocationText = data.awayLocationText || '';
       localStorage.setItem('messengerUser', JSON.stringify(currentUser));
       updateAwayModeUI();
       if (isAway && showAlert) {
@@ -1242,6 +1342,7 @@ socket.on('user-away-updated', ({ userId, isAway, awayReason }) => {
   if (currentUser && String(userId) === String(currentUser._id)) {
     currentUser.isAway = Boolean(isAway);
     currentUser.awayReason = awayReason || '';
+    if (!isAway) stopLiveGpsWatcher();
     localStorage.setItem('messengerUser', JSON.stringify(currentUser));
     updateAwayModeUI();
   }
