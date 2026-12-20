@@ -86,6 +86,27 @@ function getPrivateRoom(id1, id2) {
   return [String(id1), String(id2)].sort().join('_');
 }
 
+async function callGeminiText(promptText) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  try {
+    const gemHost = ['generativelanguage', 'googleapis', 'com'].join('.');
+    const url = 'https://' + gemHost + '/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: promptText }] }]
+      })
+    });
+    const data = await response.json();
+    return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+  } catch (e) {
+    console.error('Gemini API call failed:', e.message);
+    return null;
+  }
+}
+
 async function getOrInitRelation(room, senderId = '', receiverId = '') {
   if (!room || room === 'global') return { room: 'global', status: 'accepted' };
   let rel = await ChatRelation.findOne({ room }).lean();
@@ -371,9 +392,6 @@ app.post('/api/ai-theme', async (req, res) => {
     const { prompt } = req.body;
     if (!prompt) return res.status(400).json({ error: 'Missing prompt' });
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return res.json({ useLocalFallback: true });
-
     const sysInstruction = `You are an expert HTML5 2D Canvas creative coder and visual effects artist who understands ALL human languages (Tagalog, English, Japanese, Korean, Spanish, French, etc.).
 Given the user's prompt, write a self-contained, smooth 60fps HTML5 Canvas animation script that visually draws and animates EVERYTHING requested in the prompt (such as exploding multi-color fireworks with rockets and gravity sparks, shooting stars with glowing trails, floating hearts, animals, weather, neon cityscapes, etc.).
 Return ONLY a valid JSON object (no markdown, no backticks) with these exact keys:
@@ -381,27 +399,16 @@ Return ONLY a valid JSON object (no markdown, no backticks) with these exact key
 - "bgStyle": rich CSS background gradient string (e.g. "radial-gradient(circle at 50% 80%, #1a103c 0%, #060814 100%)")
 - "drawCode": valid JavaScript body for a function(ctx, canvas, state, tick) that calls ctx.clearRect(0, 0, canvas.width, canvas.height), initializes objects in "state" on tick === 0 (using canvas.width and canvas.height), and draws/updates all custom shapes, glowing trails, explosions, characters, weather, or particles every frame using ctx. Do NOT use external images or network calls. Keep it bug-free and visually impressive.`;
 
-    const gemHost = ['generativelanguage', 'googleapis', 'com'].join('.');
-    const geminiUrl = 'https://' + gemHost + '/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey;
-    const response = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `${sysInstruction}\n\nUser prompt: "${prompt}"` }] }]
-      })
-    });
+    const rawText = await callGeminiText(`${sysInstruction}\n\nUser prompt: "${prompt}"`);
+    if (!rawText) return res.json({ useLocalFallback: true });
 
-    const data = await response.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const cleaned = rawText.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(cleaned);
 
     res.json({
       bubbleColor: parsed.bubbleColor || '#0084ff',
       bgStyle: parsed.bgStyle || '',
-      customHtml: JSON.stringify({
-        drawCode: parsed.drawCode || ''
-      }),
+      customHtml: JSON.stringify({ drawCode: parsed.drawCode || '' }),
       effectType: 'ai_code',
       effectEmoji: ''
     });
@@ -482,6 +489,29 @@ app.get('/api/link-preview', async (req, res) => {
     res.json({ url: req.query.url, title: '', description: '', image: '', siteName: '' });
   }
 });
+async function handleAiMentionIfPresent(text, room, senderId, senderName, receiverId, isGlobal) {
+  if (!text || !/@ai\b/i.test(text)) return;
+  const cleanQuestion = text.replace(/@ai\b/gi, '').trim() || 'Kumusta!';
+  const aiPrompt = `You are 🤖 Gemini AI, a friendly, witty, and helpful assistant inside a Messenger chat app in the Philippines. ${senderName} asked: "${cleanQuestion}". Reply naturally in concise Taglish (2 to 4 sentences max).`;
+  const aiReply = await callGeminiText(aiPrompt);
+  if (!aiReply) return;
+
+  const aiSaved = await Message.create({
+    msgId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+    room,
+    senderId: 'gemini-ai-bot',
+    senderName: '🤖 Gemini AI',
+    senderAvatar: '',
+    senderColor: '#8e24aa',
+    receiverId: isGlobal ? 'global' : String(senderId),
+    text: aiReply,
+    seenBy: [String(senderId)],
+    reactions: []
+  });
+
+  io.emit('new-message', normalizeMessage(aiSaved));
+}
+
 app.post('/api/messages', async (req, res) => {
   try {
     const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = req.body;
@@ -530,6 +560,10 @@ app.post('/api/messages', async (req, res) => {
     const normalized = normalizeMessage(saved);
     io.emit('new-message', normalized);
     res.json(normalized);
+
+    if (text && /@ai\b/i.test(text)) {
+      handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal);
+    }
   } catch (err) {
     console.error('POST /api/messages error:', err.message);
     res.status(500).json({ error: err.message });
@@ -658,6 +692,10 @@ io.on('connection', (socket) => {
 
       const normalized = normalizeMessage(saved);
       io.emit('new-message', normalized);
+
+      if (text && /@ai\b/i.test(text)) {
+        handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal);
+      }
     } catch (err) {
       console.error('Send message error:', err.message);
     }
