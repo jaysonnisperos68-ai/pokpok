@@ -1,4 +1,10 @@
-const socket = io();
+const socket = io({
+  transports: ['websocket', 'polling'],
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 4000
+});
 const ADMIN_EMAIL = 'jaysonnisperos68@gmail.com';
 
 let currentUser = JSON.parse(localStorage.getItem('messengerUser')) || null;
@@ -17,6 +23,7 @@ let currentPinnedMsgId = '';
 let gpsWatchId = null;
 let liveGpsEnabled = false;
 let latestGpsData = null;
+let liveSyncTimer = null;
 var typingTimeout = null;
 var isCurrentlyTyping = false;
 
@@ -77,6 +84,7 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
 function logoutAccount() {
   if (!confirm('Mag-log out sa account?')) return;
   stopLiveGpsWatcher();
+  if (liveSyncTimer) clearInterval(liveSyncTimer);
   localStorage.removeItem('messengerUser');
   location.reload();
 }
@@ -84,6 +92,37 @@ function logoutAccount() {
 function toggleDarkMode() {
   document.body.classList.toggle('dark-mode');
   localStorage.setItem('darkMode', document.body.classList.contains('dark-mode'));
+}
+
+function startSilentRealtimeSync() {
+  if (liveSyncTimer) clearInterval(liveSyncTimer);
+  liveSyncTimer = setInterval(async () => {
+    if (!currentUser || !currentUser._id || !activeChat || document.hidden) return;
+    try {
+      const room = getRoomId(activeChat.id);
+      const res = await fetch(`/api/messages/${room}`);
+      if (!res.ok) return;
+      const messages = await res.json();
+      if (!Array.isArray(messages)) return;
+
+      let addedNew = false;
+      messages.forEach((msg) => {
+        const id = String(msg._id || '');
+        if (id && !document.getElementById(`msg-row-${id}`)) {
+          document.getElementById(`typing-${msg.senderId}`)?.remove();
+          appendMessageToUI(msg);
+          addedNew = true;
+          if (String(msg.senderId) !== String(currentUser._id) && msg.text) {
+            loadAndRenderSmartReplies(msg.text, msg.senderName);
+          }
+        }
+      });
+
+      if (addedNew && (activeChat.id === 'global' || currentRoomRelation.status === 'accepted')) {
+        socket.emit('mark-seen', { room, userId: currentUser._id });
+      }
+    } catch (e) {}
+  }, 2500);
 }
 
 async function initAppAfterAuth() {
@@ -94,8 +133,9 @@ async function initAppAfterAuth() {
 
   socket.emit('register-user', String(currentUser._id));
   await loadUsers();
-  openChat('global', 'Global Messenger Room', '', '#0084ff', '');
+  await openChat('global', 'Global Messenger Room', '', '#0084ff', '');
   document.body.classList.remove('mobile-chat-open');
+  startSilentRealtimeSync();
 }
 
 function renderAvatarElement(el, name, avatar, color = '#0084ff') {
@@ -853,16 +893,17 @@ async function hydrateLinkPreviewCard(cardId, url, textBoxId) {
   const textBoxEl = document.getElementById(textBoxId);
   if (!cardEl) return;
 
-  const mapMatch = url.match(/google\.com\/maps\?q=([-0-9.]+),([-0-9.]+)/i);
+  const mapMatch = url.match(/google\.com(?:\/maps\?q=)?([-0-9.]+),([-0-9.]+)/i);
   if (mapMatch) {
     const lat = mapMatch[1];
     const lng = mapMatch[2];
     if (textBoxEl && !textBoxEl.textContent.trim()) textBoxEl.style.display = 'none';
-    const gMapEmbed = 'https://' + ['www', 'google', 'com'].join('.') + `/maps?q=${lat},${lng}&z=16&output=embed`;
+    const gMapBase = 'https://' + ['www', 'google', 'com'].join('.') + `/maps?q=${lat},${lng}`;
+    const gMapEmbed = `${gMapBase}&z=16&output=embed`;
     cardEl.innerHTML = `
       <div onclick="event.stopPropagation()" style="border-radius:12px; overflow:hidden; background:rgba(0,0,0,0.28); width:255px; max-width:100%; border:1px solid rgba(255,255,255,0.2);">
         <iframe width="100%" height="155" frameborder="0" style="border:0; display:block;" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${gMapEmbed}"></iframe>
-        <a href="${url}" target="_blank" rel="noopener noreferrer" onclick="if(justLongPressed){event.preventDefault();return;} event.stopPropagation();" style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; text-decoration:none; color:inherit; font-size:12px; font-weight:700;">
+        <a href="${gMapBase}" target="_blank" rel="noopener noreferrer" onclick="if(justLongPressed){event.preventDefault();return;} event.stopPropagation();" style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; text-decoration:none; color:inherit; font-size:12px; font-weight:700;">
           <span>📍 Live GPS Map</span>
           <span style="opacity:0.85; font-size:11px;">Open Map ↗</span>
         </a>
@@ -2159,7 +2200,10 @@ document.getElementById('avatarFileInput').addEventListener('change', (e) => {
 });
 
 socket.on('connect', () => {
-  if (currentUser && currentUser._id) socket.emit('register-user', String(currentUser._id));
+  if (currentUser && currentUser._id) {
+    socket.emit('register-user', String(currentUser._id));
+    loadUsers();
+  }
 });
 
 socket.on('online-users', (ids) => {
