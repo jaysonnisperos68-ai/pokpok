@@ -1493,11 +1493,13 @@ io.on('connection', (socket) => {
   });
 });
 
+require('./features-v34')({ app, io, mongoose, Message, callGeminiText, normalizeMessage, getPrivateRoom, isGroupRoom });
+
 app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-require('./features-v34')({ app, io, mongoose, Message, callGeminiText, normalizeMessage, getPrivateRoom, isGroupRoom });
+
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {

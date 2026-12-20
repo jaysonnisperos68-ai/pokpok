@@ -561,7 +561,7 @@
     loadPendingScheduledList();
   };
 
-  socket.on('scheduled-delivered', () => loadPendingScheduledList());
+  socket.on('scheduled-delivered', () => { try { const c = new (window.AudioContext || window.webkitAudioContext)(); const o = c.createOscillator(); o.frequency.value = 880; o.connect(c.destination); o.start(); o.stop(c.currentTime + 0.35); } catch(e){} loadPendingScheduledList(); }); setInterval(() => { const ov = document.getElementById('scheduleMsgOverlay'); if (ov && ov.style.display !== 'none') loadPendingScheduledList(); }, 4000);
 
   function getPinMap() {
     try { return JSON.parse(localStorage.getItem('chatPinLocks') || '{}'); } catch (e) { return {}; }
