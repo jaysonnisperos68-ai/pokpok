@@ -369,8 +369,19 @@
 
     <div id="smartReplyChipsBar" style="display:none; position:relative; z-index:5; background:var(--bg-panel); border-top:1px solid var(--border); padding:6px 12px; align-items:center; gap:6px; overflow-x:auto; white-space:nowrap;"></div>
 
+    <div id="tonePolisherBar" style="display:none; position:relative; z-index:5; background:var(--bg-panel); border-top:1px solid var(--border); padding:7px 12px; align-items:center; gap:6px; overflow-x:auto; white-space:nowrap;">
+      <span style="font-size:11px; font-weight:700; color:#a855f7; flex-shrink:0;">✨ Polish:</span>
+      <button type="button" class="smart-chip-btn" onclick="polishDraftMessage('grammar')">✅ Fix Grammar</button>
+      <button type="button" class="smart-chip-btn" onclick="polishDraftMessage('professional')">💼 Professional</button>
+      <button type="button" class="smart-chip-btn" onclick="polishDraftMessage('sweet')">💖 Sweet / Lambing</button>
+      <button type="button" class="smart-chip-btn" onclick="polishDraftMessage('casual')">😎 Casual Taglish</button>
+      <button type="button" class="smart-chip-btn" onclick="polishDraftMessage('english')">🇺🇸 Clear English</button>
+      <button type="button" onclick="toggleTonePolisherBar(false)" style="background:none; border:none; color:var(--text-sub); font-size:14px; cursor:pointer; margin-left:auto; padding:0 4px;">✕</button>
+    </div>
+
     <form class="input-bar" id="chatForm" style="position:relative; z-index:5;">
-      <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 10px;">📷</button>
+      <button type="button" class="call-icon-btn" onclick="document.getElementById('chatImageInput').click()" title="Send Photo" style="font-size:20px; padding:6px 8px;">📷</button>
+      <button type="button" class="call-icon-btn" id="openPolisherBtn" onclick="toggleTonePolisherBar()" title="AI Tone & Grammar Polisher" style="font-size:18px; padding:6px 8px;">✨</button>
       <input type="text" id="messageInput" placeholder="Aa (o mag-type ng @ai para magtanong)" autocomplete="off">
       <button type="submit" class="send-btn">Send</button>
     </form>
@@ -382,11 +393,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=84"></script>
+  <script src="app.js?v=85"></script>
 </body>
 </html>
-
-
-
-
-

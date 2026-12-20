@@ -617,6 +617,31 @@ Return ONLY a valid JSON object (no markdown, no backticks) with these exact key
   }
 });
 
+app.post('/api/ai-polish', async (req, res) => {
+  try {
+    const { text, tone } = req.body;
+    if (!text) return res.status(400).json({ error: 'Missing text' });
+
+    const mode = (tone || 'grammar').toLowerCase();
+    const styleGuide = {
+      grammar: 'Fix spelling, Filipino/Taglish SMS shortcuts (e.g. "dna" -> "hindi na", "nlng" -> "na lang", "dn" -> "din"), and grammar cleanly while keeping the exact original language (Tagalog, Taglish, or English) and meaning.',
+      professional: 'Rewrite into polite, respectful, and professional phrasing suitable for work, bosses, or clients (keep the original language: Tagalog/Taglish or English).',
+      sweet: 'Rewrite into a warm, affectionate, caring, and sweet message with natural emojis (keep the original language: Tagalog/Taglish or English).',
+      casual: 'Rewrite into a smooth, friendly, and natural casual chat message (keep the original language: Tagalog/Taglish or English).'
+    }[mode] || 'Fix spelling and grammar cleanly while keeping the original language.';
+
+    const prompt = `${styleGuide}
+Return ONLY the rewritten chat message without quotes, explanations, or extra labels:
+
+"${text}"`;
+
+    const polished = await callGeminiText(prompt);
+    res.json({ polished: (polished || text).replace(/^["']+|["']+$/g, '').trim() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/ai-translate', async (req, res) => {
   try {
     const { text, targetLang } = req.body;

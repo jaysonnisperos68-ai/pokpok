@@ -106,6 +106,7 @@ function startSilentRealtimeSync() {
       if (!Array.isArray(messages)) return;
 
       let addedNew = false;
+      let latestIncomingMsg = null;
       messages.forEach((msg) => {
         const id = String(msg._id || '');
         if (id && !document.getElementById(`msg-row-${id}`)) {
@@ -113,10 +114,14 @@ function startSilentRealtimeSync() {
           appendMessageToUI(msg);
           addedNew = true;
           if (String(msg.senderId) !== String(currentUser._id) && msg.text) {
-            loadAndRenderSmartReplies(msg.text, msg.senderName);
+            latestIncomingMsg = msg;
           }
         }
       });
+
+      if (latestIncomingMsg) {
+        loadAndRenderSmartReplies(latestIncomingMsg.text, latestIncomingMsg.senderName);
+      }
 
       if (addedNew && (activeChat.id === 'global' || currentRoomRelation.status === 'accepted')) {
         socket.emit('mark-seen', { room, userId: currentUser._id });
@@ -315,6 +320,59 @@ function renderUsersList() {
 const messageDataStore = {};
 let longPressTimer = null;
 let justLongPressed = false;
+let isPolishingDraft = false;
+
+function toggleTonePolisherBar(forceState = null) {
+  const bar = document.getElementById('tonePolisherBar');
+  if (!bar) return;
+  const input = document.getElementById('messageInput');
+  const nextShow = forceState !== null ? forceState : bar.style.display === 'none';
+
+  if (nextShow && input && !input.value.trim()) {
+    alert('Mag-type muna ng draft message bago pindutin ang ✨ AI Polisher!');
+    input.focus();
+    return;
+  }
+
+  bar.style.display = nextShow ? 'flex' : 'none';
+}
+
+async function polishDraftMessage(tone) {
+  if (isPolishingDraft) return;
+  const input = document.getElementById('messageInput');
+  const bar = document.getElementById('tonePolisherBar');
+  if (!input) return;
+
+  const rawText = input.value.trim();
+  if (!rawText) {
+    alert('Mag-type muna ng mensahe sa input box.');
+    return;
+  }
+
+  isPolishingDraft = true;
+  const origPlaceholder = input.placeholder;
+  input.disabled = true;
+  input.value = '✨ Polishing your message...';
+
+  try {
+    const res = await fetch('/api/ai-polish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: rawText, tone })
+    });
+    const data = await res.json();
+    input.value = (res.ok && data.polished) ? data.polished : rawText;
+    if (bar) bar.style.display = 'none';
+  } catch (e) {
+    input.value = rawText;
+    alert('Hindi ma-polish ang mensahe ngayon.');
+  } finally {
+    isPolishingDraft = false;
+    input.disabled = false;
+    input.placeholder = origPlaceholder;
+    input.focus();
+  }
+}
 
 function hideSmartReplies() {
   const bar = document.getElementById('smartReplyChipsBar');
@@ -734,6 +792,7 @@ async function openChat(id, name, avatar, color, statusText) {
   activeChat = { id: String(id), name, avatar, color };
   cancelReplyQuote();
   hideSmartReplies();
+  toggleTonePolisherBar(false);
   dismissPinnedBanner();
   document.body.classList.add('mobile-chat-open');
 
@@ -1104,6 +1163,7 @@ function appendMessageToUI(msg) {
 
 document.getElementById('chatForm').onsubmit = async function(e) {
   e.preventDefault();
+  if (isPolishingDraft) return;
   const input = document.getElementById('messageInput');
   const text = input.value.trim();
   if (!text) return;
@@ -1132,6 +1192,7 @@ document.getElementById('chatForm').onsubmit = async function(e) {
   input.value = '';
   cancelReplyQuote();
   hideSmartReplies();
+  toggleTonePolisherBar(false);
 
   try {
     const res = await fetch('/api/messages', {
