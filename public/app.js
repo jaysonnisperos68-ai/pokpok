@@ -21,7 +21,7 @@ let activeReplyQuote = null;
 let activeSheetMessage = null;
 let currentPinnedMsgId = '';
 let gpsWatchId = null;
-let liveGpsEnabled = false;
+let liveGpsEnabled = localStorage.getItem('liveGpsEnabled') === 'true';
 let latestGpsData = null;
 let liveSyncTimer = null;
 var typingTimeout = null;
@@ -130,6 +130,7 @@ async function initAppAfterAuth() {
   document.getElementById('myNameTag').textContent = currentUser.name;
   renderAvatarElement(document.getElementById('headerMyAvatar'), currentUser.name, currentUser.avatar, currentUser.color);
   updateAwayModeUI();
+  if (liveGpsEnabled) startLiveGpsWatcher();
 
   socket.emit('register-user', String(currentUser._id));
   await loadUsers();
@@ -154,12 +155,11 @@ async function loadUsers() {
     const res = await fetch('/api/users');
     allUsers = await res.json();
     const me = allUsers.find((u) => String(u._id) === String(currentUser?._id));
-    if (me) {
+    if (me && currentUser.isAway === undefined) {
       currentUser.isAway = Boolean(me.isAway);
       currentUser.awayReason = me.awayReason || '';
       currentUser.awayCooldownMs = me.awayCooldownMs ?? 600000;
       currentUser.secretaryName = me.secretaryName || '';
-      currentUser.awayLocationText = me.awayLocationText || '';
       localStorage.setItem('messengerUser', JSON.stringify(currentUser));
       updateAwayModeUI();
     }
@@ -1236,28 +1236,19 @@ function stopLiveGpsWatcher() {
   }
   liveGpsEnabled = false;
   latestGpsData = null;
+  localStorage.removeItem('liveGpsEnabled');
   updateLiveGpsUI();
 }
 
-function toggleLiveGpsSharing() {
-  if (liveGpsEnabled) {
-    stopLiveGpsWatcher();
-    if (currentUser && currentUser._id) {
-      fetch('/api/away-location', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: String(currentUser._id), clearGps: true })
-      }).catch(() => {});
-    }
-    return;
-  }
-
-  if (!navigator.geolocation) {
-    alert('Hindi suportado ng browser na ito ang GPS location.');
-    return;
+function startLiveGpsWatcher() {
+  if (!navigator.geolocation) return;
+  if (gpsWatchId !== null) {
+    navigator.geolocation.clearWatch(gpsWatchId);
+    gpsWatchId = null;
   }
 
   liveGpsEnabled = true;
+  localStorage.setItem('liveGpsEnabled', 'true');
   updateLiveGpsUI();
 
   let lastSentAt = 0;
@@ -1269,7 +1260,7 @@ function toggleLiveGpsSharing() {
       const speedKmh = (typeof speedMs === 'number' && !isNaN(speedMs)) ? Math.round(speedMs * 3.6) : null;
       latestGpsData = { lat, lng, speedKmh };
 
-      if (Date.now() - lastSentAt < 12000) return;
+      if (Date.now() - lastSentAt < 10000) return;
       lastSentAt = Date.now();
 
       try {
@@ -1292,11 +1283,31 @@ function toggleLiveGpsSharing() {
       } catch (e) {}
     },
     (err) => {
-      alert('GPS Permission Denied o mahina ang signal: ' + err.message);
-      stopLiveGpsWatcher();
+      console.warn('GPS signal wait:', err.message);
     },
-    { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
   );
+}
+
+function toggleLiveGpsSharing() {
+  if (liveGpsEnabled) {
+    stopLiveGpsWatcher();
+    if (currentUser && currentUser._id) {
+      fetch('/api/away-location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: String(currentUser._id), clearGps: true })
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  if (!navigator.geolocation) {
+    alert('Hindi suportado ng browser na ito ang GPS location.');
+    return;
+  }
+
+  startLiveGpsWatcher();
 }
 
 function updateAwayModeUI() {
@@ -1412,10 +1423,6 @@ socket.on('user-away-updated', ({ userId, isAway, awayReason }) => {
   }
 
   if (currentUser && String(userId) === String(currentUser._id)) {
-    currentUser.isAway = Boolean(isAway);
-    currentUser.awayReason = awayReason || '';
-    if (!isAway) stopLiveGpsWatcher();
-    localStorage.setItem('messengerUser', JSON.stringify(currentUser));
     updateAwayModeUI();
   }
 });
@@ -2744,4 +2751,3 @@ socket.on('call-ended', () => {
 function goBackToChats() {
   document.body.classList.remove('mobile-chat-open');
 }
-

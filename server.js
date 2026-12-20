@@ -772,7 +772,7 @@ async function handleAwayAutoReply(text, room, senderId, senderName, receiverId,
     const secName = (targetUser.secretaryName || '').replace(/[:]+$/, '').trim();
     const userMsg = text ? `"${text}"` : '[Nagpadala ng photo]';
 
-    const hasLiveGps = Boolean(targetUser.awayLocationText && targetUser.awayGpsUpdatedAt && (Date.now() - new Date(targetUser.awayGpsUpdatedAt).getTime() < 30 * 60 * 1000));
+    const hasLiveGps = Boolean(targetUser.awayLocationText);
     const gpsFactBlock = hasLiveGps
       ? `VERIFIED LIVE GPS DATA (100% TOTOO):
 - Eksaktong lokasyon ngayon: ${targetUser.awayLocationText}
@@ -1165,5 +1165,6 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
 
 
