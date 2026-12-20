@@ -507,10 +507,30 @@ app.get('/api/link-preview', async (req, res) => {
     res.json({ url: req.query.url, title: '', description: '', image: '', siteName: '' });
   }
 });
-async function handleAiMentionIfPresent(text, room, senderId, senderName, receiverId, isGlobal) {
-  if (!text || !/@ai\b/i.test(text)) return;
-  const cleanQuestion = text.replace(/@ai\b/gi, '').trim() || 'Kumusta!';
-  const aiPrompt = `You are 🤖 Gemini AI, a friendly, witty, and helpful assistant inside a Messenger chat app in the Philippines. ${senderName} asked: "${cleanQuestion}". Reply naturally in concise Taglish (2 to 4 sentences max).`;
+async function handleAiMentionIfPresent(text, room, senderId, senderName, receiverId, isGlobal, replyTo) {
+  const isMentioned = text && /@ai\b/i.test(text);
+  const isReplyingToAi = replyTo && (
+    /gemini ai/i.test(replyTo.senderName || '') ||
+    /^🤖\s*Gemini AI:/i.test(replyTo.text || '')
+  );
+
+  if (!isMentioned && !isReplyingToAi) return;
+
+  const cleanQuestion = (text || '').replace(/@ai\b/gi, '').trim() || 'Kumusta!';
+  const recentDocs = await Message.find({ room }).sort({ createdAt: -1 }).limit(10).lean();
+  const recentHistory = recentDocs
+    .reverse()
+    .map((m) => `${m.senderName || 'User'}: ${m.text || '[Photo]'}`)
+    .join('\n');
+
+  const quotedLine = isReplyingToAi ? `\n${senderName} directly replied to your previous message: "${replyTo.text}"\n` : '';
+  const aiPrompt = `You are 🤖 Gemini AI, a helpful virtual AI assistant inside a Messenger chat app in the Philippines (you are an AI software assistant, NOT a human person, so never offer to meet up in person).
+Recent conversation in this room:
+${recentHistory}
+${quotedLine}
+${senderName} says: "${cleanQuestion}"
+Reply naturally in concise Taglish (2 to 4 sentences max), remembering the context of the recent messages above.`;
+
   const aiReply = await callGeminiText(aiPrompt);
   const finalReply = aiReply || `⚠️ Gemini AI Error (${lastGeminiErrorReason || 'Offline'}) — I-check ang GEMINI_API_KEY sa Render Environment settings.`;
 
@@ -579,8 +599,8 @@ app.post('/api/messages', async (req, res) => {
     io.emit('new-message', normalized);
     res.json(normalized);
 
-    if (text && /@ai\b/i.test(text)) {
-      handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal);
+    if (text) {
+      handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal, replyTo);
     }
   } catch (err) {
     console.error('POST /api/messages error:', err.message);
@@ -711,8 +731,8 @@ io.on('connection', (socket) => {
       const normalized = normalizeMessage(saved);
       io.emit('new-message', normalized);
 
-      if (text && /@ai\b/i.test(text)) {
-        handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal);
+      if (text) {
+        handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal, replyTo);
       }
     } catch (err) {
       console.error('Send message error:', err.message);
