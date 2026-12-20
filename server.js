@@ -33,7 +33,9 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   password: { type: String, required: true },
   avatar: { type: String, default: '' },
-  color: { type: String, default: '#0084ff' }
+  color: { type: String, default: '#0084ff' },
+  isAway: { type: Boolean, default: false },
+  awayReason: { type: String, default: '' }
 }, { timestamps: true, strict: false });
 
 const messageSchema = new mongoose.Schema({
@@ -297,6 +299,27 @@ app.post('/api/avatar', async (req, res) => {
     res.json({ avatar: user.avatar });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update avatar' });
+  }
+});
+
+app.post('/api/away-mode', async (req, res) => {
+  try {
+    const { userId, isAway, awayReason } = req.body;
+    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      { isAway: Boolean(isAway), awayReason: isAway ? String(awayReason || 'Busy') : '' },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'User not found' });
+    io.emit('user-away-updated', {
+      userId: String(updated._id),
+      isAway: Boolean(updated.isAway),
+      awayReason: updated.awayReason || ''
+    });
+    res.json({ isAway: Boolean(updated.isAway), awayReason: updated.awayReason || '' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -586,6 +609,48 @@ Reply naturally in concise Taglish (2 to 4 sentences max), remembering the conte
   io.emit('new-message', normalizeMessage(aiSaved));
 }
 
+const awayCooldownMap = new Map();
+const AWAY_COOLDOWN_MS = 10 * 60 * 1000;
+
+async function handleAwayAutoReply(text, room, senderId, senderName, receiverId, isGlobal) {
+  try {
+    const senderUser = await User.findById(senderId);
+    if (senderUser && senderUser.isAway) {
+      senderUser.isAway = false;
+      senderUser.awayReason = '';
+      await senderUser.save();
+      io.emit('user-away-updated', { userId: String(senderUser._id), isAway: false, awayReason: '' });
+    }
+    if (isGlobal || !receiverId || String(senderId) === String(receiverId)) return;
+    const targetUser = await User.findById(receiverId).lean();
+    if (!targetUser || !targetUser.isAway) return;
+    const pairKey = `${receiverId}_${senderId}`;
+    const lastReplyTime = awayCooldownMap.get(pairKey) || 0;
+    if (Date.now() - lastReplyTime < AWAY_COOLDOWN_MS) return;
+    awayCooldownMap.set(pairKey, Date.now());
+    const reason = targetUser.awayReason || 'Busy ngayon';
+    const userMsg = text ? `"${text}"` : '[Nagpadala ng photo]';
+    const prompt = `Ikaw ang personal AI chat assistant ni ${targetUser.name}. Naka-set ang status niya ngayon sa: "${reason}".\nNag-message si ${senderName} ng: ${userMsg}.\nGumawa ng maikli at natural na reply sa Taglish (1 hanggang 2 pangungusap lang) na parang si ${targetUser.name} mismo ang nagsasalita. Sabihin mong busy ka dahil sa status mo ngayon at babalikan mo siya kapag libre ka na. Huwag mag-imbento ng oras o pangako kung hindi nakalagay sa status.`;
+    const aiReply = await callGeminiText(prompt);
+    const replyBody = aiReply || `Busy ako ngayon (${reason}). Balikan kita kapag libre na ako!`;
+    const autoSaved = await Message.create({
+      msgId: 'away_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+      room,
+      senderId: String(receiverId),
+      senderName: targetUser.name,
+      senderAvatar: targetUser.avatar || '',
+      senderColor: targetUser.color || '#0084ff',
+      receiverId: String(senderId),
+      text: `🤖 [AI Auto-Reply]: ${replyBody}`,
+      seenBy: [String(receiverId)],
+      reactions: []
+    });
+    io.emit('new-message', normalizeMessage(autoSaved));
+  } catch (err) {
+    console.error('Away Auto-Reply Error:', err.message);
+  }
+}
+
 app.post('/api/messages', async (req, res) => {
   try {
     const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = req.body;
@@ -638,6 +703,7 @@ app.post('/api/messages', async (req, res) => {
     if (text) {
       handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal, replyTo);
     }
+    handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGlobal);
   } catch (err) {
     console.error('POST /api/messages error:', err.message);
     res.status(500).json({ error: err.message });
@@ -770,6 +836,7 @@ io.on('connection', (socket) => {
       if (text) {
         handleAiMentionIfPresent(text, room, senderId, senderName || 'User', receiverId, isGlobal, replyTo);
       }
+    handleAwayAutoReply(text, room, senderId, senderName || 'User', receiverId, isGlobal);
     } catch (err) {
       console.error('Send message error:', err.message);
     }
@@ -921,3 +988,4 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
