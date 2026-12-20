@@ -988,6 +988,18 @@ async function hydrateLinkPreviewCard(cardId, url, textBoxId) {
   }
 }
 
+function formatMessageTime(isoDate) {
+  if (!isoDate) return '';
+  const d = new Date(isoDate);
+  if (isNaN(d.getTime())) return '';
+  const now = new Date();
+  const isToday = d.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }) === now.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' });
+  const timeStr = d.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', hour12: true });
+  if (isToday) return timeStr;
+  const dateStr = d.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
+  return `${dateStr}, ${timeStr}`;
+}
+
 function appendMessageToUI(msg) {
   const area = document.getElementById('messagesArea');
   const isMe = String(msg.senderId) === String(currentUser._id);
@@ -1071,6 +1083,7 @@ function appendMessageToUI(msg) {
         ontouchend="cancelBubblePress()"
         oncontextmenu="event.preventDefault(); showEmojiPickerAndActionSheet('${msgId}', this);"
         style="cursor:pointer;">${replyQuoteHtml}${imageHtml}${textSpanHtml}${linkCardSlot}${translationSlot}</div>
+      <span style="font-size:10px; opacity:0.65; color:var(--text-sub); white-space:nowrap; align-self:flex-end; margin-bottom:2px;">${formatMessageTime(msg.createdAt)}</span>
       <div id="actions-${msgId}" class="msg-action-group" style="display:none; align-items:center; gap:4px; position:relative;">
         <button type="button" class="dots-btn" onclick="openForwardModal('${escapedForAttr}')" title="Forward">↪</button>
         ${threeDotsBlock}
