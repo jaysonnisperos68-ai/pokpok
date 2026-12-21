@@ -701,3 +701,5 @@ body:has(#centerPollFloatOverlay[style*='display: block']) .msg-row:has([id^='po
 
 body:has(#pinLockOverlay[style*='flex']) > *:not(#v34ModalsRoot) { filter: blur(18px) !important; pointer-events: none !important; user-select: none !important; }
 #v34ModalsRoot, #pinLockOverlay { filter: none !important; z-index: 9999 !important; }
+
+@media (max-width: 920px) { .chat-header > div:nth-child(2) { min-width: 0 !important; flex: 1 !important; overflow: hidden !important; } .chat-header > div:nth-child(2) * { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important; } .chat-header > div:last-child { flex-shrink: 0 !important; } .chat-header button[onclick='openChatSettingsModal()'] { display: none !important; } }
