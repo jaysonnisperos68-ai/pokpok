@@ -56,6 +56,7 @@ const messageSchema = new mongoose.Schema({
   text: { type: String, default: '' },
   image: { type: String, default: '' },
   gameData: { type: mongoose.Schema.Types.Mixed, default: null },
+  splitBill: { type: mongoose.Schema.Types.Mixed, default: null },
   poll: {
     question: { type: String, default: '' },
     options: [{
@@ -282,8 +283,10 @@ function normalizeMessage(doc, emailToIdMap = {}) {
     text: m.text || m.message || m.content || '',
     image: m.image || '',
     gameData: m.gameData || null,
+    splitBill: m.splitBill || null,
     poll: (m.poll && m.poll.question && Array.isArray(m.poll.options) && m.poll.options.length > 0) ? m.poll : null,
     gameData: m.gameData || null,
+    splitBill: m.splitBill || null,
     replyTo: m.replyTo && m.replyTo.text ? m.replyTo : null,
     pinned: Boolean(m.pinned),
     seenBy: Array.isArray(m.seenBy) ? m.seenBy : [],
@@ -1234,12 +1237,12 @@ app.get('/api/messages/:room', async (req, res) => {
         ]
       }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
     if (String(roomParam).startsWith('group_')) {
       const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(400).lean();
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
     const parts = roomParam.split('_');
@@ -1280,11 +1283,11 @@ app.get('/api/messages/:room', async (req, res) => {
         .limit(500)
         .lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
+      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
     const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
-    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData));
+    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
   } catch (err) {
     console.error('Load messages error:', err.message);
     res.status(500).json([]);
@@ -1495,6 +1498,7 @@ io.on('connection', (socket) => {
 });
 
 require('./features-v34')({ app, io, mongoose, Message, callGeminiText, normalizeMessage, getPrivateRoom, isGroupRoom });
+require('./features-v42')({ app, io, mongoose, Message, normalizeMessage, getPrivateRoom, isGroupRoom });
 
 app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
