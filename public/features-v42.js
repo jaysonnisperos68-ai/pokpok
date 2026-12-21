@@ -799,3 +799,39 @@
     }
   });
 })();
+(function () {
+  window.loadUniversalWatchUrl = async function () {
+    const raw = (document.getElementById('wtUniversalUrlInput')?.value || '').trim();
+    if (!raw) { alert('Maglagay ng valid video link.'); return; }
+    const container = document.getElementById('wtPlayerContainer');
+    if (container) container.innerHTML = '<div style="color:#38bdf8; font-weight:700;">⏳ Kinukuha ang video stream para i-play sa loob ng room...</div>';
+
+    try {
+      const res = await fetch('/api/watch/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: raw })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Hindi ma-load ang link.');
+        return;
+      }
+      if (data.mode === 'html5') {
+        container.innerHTML = `<video id="wtHtml5Video" src="${data.src}" controls autoplay playsinline style="width:100%; height:100%; background:#000;"></video>`;
+      } else {
+        const originParam = data.mode === 'yt' ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
+        container.innerHTML = `<iframe id="${data.mode === 'yt' ? 'wtYtFrame' : 'wtGenericFrame'}" src="${data.src}${originParam}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen style="width:100%; height:100%; border:none;"></iframe>`;
+      }
+      socket.emit('watch-together-sync', {
+        room: getRoomId(activeChat.id),
+        videoId: data.src,
+        action: 'play',
+        currentTime: 0,
+        senderName: currentUser?.name || 'User'
+      });
+    } catch (e) {
+      alert('Error loading video stream.');
+    }
+  };
+})();
