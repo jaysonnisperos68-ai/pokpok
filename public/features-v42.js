@@ -1440,3 +1440,25 @@
     };
   }
 })();
+(function () {
+  function syncMyStatusToChatsHeader() {
+    const titleEl = document.querySelector('.sidebar-header h2, .sidebar-header h1, .chats-header h2');
+    if (titleEl && typeof currentUser !== 'undefined' && currentUser) {
+      const myStatus = (currentUser.customStatus || '').trim();
+      titleEl.textContent = myStatus ? myStatus : (currentUser.name || 'Online');
+      titleEl.style.cssText = 'font-size:13.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; margin:0;';
+    }
+    // Fix chat header overlap by reserving space on the right for buttons
+    const hdr = document.querySelector('.chat-header');
+    if (hdr && window.innerWidth <= 920) {
+      const children = Array.from(hdr.children);
+      if (children.length >= 2) {
+        const textWrap = children[children.length - 2];
+        if (textWrap && textWrap.tagName !== 'BUTTON') {
+          textWrap.style.cssText = 'min-width:0; flex:1; max-width:calc(100vw - 210px); overflow:hidden;';
+        }
+      }
+    }
+  }
+  setInterval(syncMyStatusToChatsHeader, 800);
+})();
