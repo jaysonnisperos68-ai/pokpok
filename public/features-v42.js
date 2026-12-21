@@ -1462,3 +1462,86 @@
   }
   setInterval(syncMyStatusToChatsHeader, 800);
 })();
+(function () {
+  const hideInfoCss = document.createElement('style');
+  hideInfoCss.textContent = '#mobileInfoDrawerBtn, #mobileCloseInfoBtn { display: none !important; visibility: hidden !important; pointer-events: none !important; }';
+  document.head.appendChild(hideInfoCss);
+
+  function mountToolsInSettingsModal() {
+    const infoBtn = document.getElementById('mobileInfoDrawerBtn');
+    if (infoBtn) infoBtn.remove();
+
+    const modal = document.getElementById('chatSettingsModal')
+               || document.getElementById('chatSettingsOverlay')
+               || Array.from(document.querySelectorAll('.login-overlay')).find((el) => (el.textContent || '').includes('Chat Settings') || (el.textContent || '').includes('Wallpaper'));
+
+    if (!modal) return;
+    const card = modal.querySelector('.login-card') || modal.firstElementChild;
+    if (!card || document.getElementById('cleanSettingsConvoTools')) return;
+
+    const muteLabel = (function () {
+      try {
+        const r = typeof getRoomId === 'function' && activeChat ? getRoomId(activeChat.id) : '';
+        const m = JSON.parse(localStorage.getItem('mutedChatRooms') || '[]');
+        return m.includes(r) ? 'Unmute Chat Notifications (Muted)' : 'Mute Chat Notifications';
+      } catch (e) { return 'Mute Chat Notifications'; }
+    })();
+
+    const closeModalJs = `document.getElementById('${modal.id}').style.display='none';`;
+
+    const sec = document.createElement('div');
+    sec.id = 'cleanSettingsConvoTools';
+    sec.style.cssText = 'width:100%; display:flex; flex-direction:column; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid rgba(128,128,128,0.28); text-align:left;';
+    sec.innerHTML = `
+      <strong style="font-size:11.5px; color:var(--text-sub); letter-spacing:0.5px;">CONVERSATION TOOLS</strong>
+      <button type="button" onclick="${closeModalJs} openSearchGalleryModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🔍</span><span>Search Messages & Media</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} document.body.classList.toggle('privacy-blur-active');" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🕶️</span><span>Toggle Privacy Screen Blur</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} openWatchTogetherModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🎬</span><span>Watch Party Room & Live Chat</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} openSplitBillModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">💸</span><span>Split Bill & Expense Tracker</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} openCreatePollModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">📊</span><span>Create Live Chat Poll</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} document.getElementById('miniGamesOverlay').style.display='flex';" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🎮</span><span>Mini Chat Games (TTT / RPS)</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} openAiImageGenModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🎨</span><span>AI Image & Sticker Generator</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} openScheduleMessageModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">⏰</span><span>Schedule Message (Send Later)</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} openAiCatchupModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">📝</span><span>AI Chat Summary & Catch-Up</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} toggleChatPinLock();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🔒</span><span>Secret Chat 4-Digit PIN Lock</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} editConvoNickname();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🏷️</span><span>Custom Chat Nickname</span>
+      </button>
+      <button type="button" onclick="${closeModalJs} toggleMuteActiveRoom();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+        <span style="font-size:18px;">🔕</span><span>${muteLabel}</span>
+      </button>
+    `;
+    card.appendChild(sec);
+  }
+
+  const origOpenSet = window.openChatSettingsModal;
+  if (typeof origOpenSet === 'function') {
+    window.openChatSettingsModal = function () {
+      const res = origOpenSet.apply(this, arguments);
+      setTimeout(mountToolsInSettingsModal, 40);
+      return res;
+    };
+  }
+
+  setInterval(mountToolsInSettingsModal, 500);
+})();
