@@ -317,3 +317,145 @@
   setTimeout(injectV42IntoConvoSettings, 1100);
   setInterval(injectV42IntoConvoSettings, 2200);
 })();
+
+(function () {
+  function ensureCenterBillOverlay() {
+    if (document.getElementById('centerBillFloatOverlay')) return;
+    const ov = document.createElement('div');
+    ov.id = 'centerBillFloatOverlay';
+    ov.style.cssText = 'display:none; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:9510; width:calc(100% - 100px); max-width:660px; min-width:290px; background:linear-gradient(135deg, #064e3b, #0f172a); color:#fff; border:2px solid #10b981; border-radius:24px; padding:22px 24px; box-shadow:0 22px 55px rgba(0,0,0,0.85);';
+    ov.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <span style="font-size:13px; font-weight:800; color:#34d399; letter-spacing:0.6px;">💸 SPLIT BILL</span>
+        <button type="button" onclick="hideCenterSplitBillCard()" style="background:rgba(255,255,255,0.14); border:none; color:#fff; padding:6px 12px; border-radius:10px; font-size:12px; font-weight:700; cursor:pointer;">✕ Hide</button>
+      </div>
+      <div id="centerBillCardBody"></div>
+    `;
+    document.body.appendChild(ov);
+  }
+
+  function isBillDismissed(msgId) {
+    try {
+      const d = JSON.parse(localStorage.getItem('dismissedSplitBills') || '[]');
+      return d.includes(String(msgId));
+    } catch (e) { return false; }
+  }
+
+  window.hideCenterSplitBillCard = function () {
+    const ov = document.getElementById('centerBillFloatOverlay');
+    if (!ov) return;
+    const id = ov.dataset.msgId;
+    if (id) {
+      try {
+        const d = JSON.parse(localStorage.getItem('dismissedSplitBills') || '[]');
+        if (!d.includes(String(id))) {
+          d.push(String(id));
+          localStorage.setItem('dismissedSplitBills', JSON.stringify(d));
+        }
+      } catch (e) {}
+    }
+    ov.style.display = 'none';
+  };
+
+  function buildLargeCenterBillHtml(msgId, bill) {
+    const members = bill.members || [];
+    const perPerson = members.length > 0 ? (bill.totalAmount / members.length) : bill.totalAmount;
+    const paidCount = members.filter((m) => m.paid).length;
+    const amMember = members.some((m) => String(m.userId) === String(currentUser?._id || ''));
+
+    const rows = members.map((m) => `
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:15.5px; font-weight:700; padding:13px 16px; background:${m.paid ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.08)'}; border:${m.paid ? '1.5px solid #34d399' : '1px solid rgba(255,255,255,0.2)'}; border-radius:14px; margin-top:10px;">
+        <span>${m.paid ? '✅' : '⏳'} ${String(m.name).replace(/</g, '&lt;')}</span>
+        <span>₱${perPerson.toFixed(2)} ${m.paid ? '(Paid)' : '(Unpaid)'}</span>
+      </div>
+    `).join('');
+
+    const toggleBtn = amMember
+      ? `<button type="button" onclick="toggleSplitBillPaid(event, '${msgId}')" style="margin-top:14px; width:100%; background:#10b981; border:none; color:#042f2e; padding:13px 16px; border-radius:14px; font-size:14.5px; font-weight:800; cursor:pointer;">Toggle My Share Paid / Unpaid</button>`
+      : '';
+
+    return `
+      <div style="width:100%;">
+        <div style="font-size:20px; font-weight:800; line-height:1.35;">${String(bill.title).replace(/</g, '&lt;')} — ₱${Number(bill.totalAmount).toLocaleString()}</div>
+        <div style="font-size:13px; opacity:0.88; margin-top:3px; margin-bottom:6px;">₱${perPerson.toFixed(2)} each • ${paidCount}/${members.length} Paid</div>
+        ${rows}
+        ${toggleBtn}
+      </div>
+    `;
+  }
+
+  window.openCenterSplitBillCard = function (msgId, bill) {
+    ensureCenterBillOverlay();
+    const ov = document.getElementById('centerBillFloatOverlay');
+    const body = document.getElementById('centerBillCardBody');
+    if (!ov || !body || !bill) return;
+    ov.dataset.msgId = String(msgId);
+    body.innerHTML = buildLargeCenterBillHtml(msgId, bill);
+    ov.style.display = 'block';
+  };
+
+  function buildCompactBillPillHtml(msgId, bill) {
+    const members = bill.members || [];
+    const paidCount = members.filter((m) => m.paid).length;
+    return `
+      <div id="bill-box-${msgId}" onclick="event.stopPropagation(); openCenterSplitBillCard('${msgId}', messageDataStore['${msgId}'].splitBill)" style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:700;">
+        <span>💸 ${String(bill.title).replace(/</g, '&lt;')} (₱${Number(bill.totalAmount).toLocaleString()})</span>
+        <span style="background:rgba(255,255,255,0.22); padding:3px 9px; border-radius:10px; font-size:11.5px;">Open (${paidCount}/${members.length} Paid)</span>
+      </div>
+    `;
+  }
+
+  function syncBillDisplays(msgId, bill) {
+    if (!bill) return;
+    if (typeof messageDataStore !== 'undefined' && messageDataStore[msgId]) {
+      messageDataStore[msgId].splitBill = bill;
+    }
+    const box = document.getElementById('bill-box-' + msgId);
+    if (box) {
+      box.outerHTML = buildCompactBillPillHtml(msgId, bill);
+    } else {
+      const bubble = document.getElementById('bubble-text-' + msgId);
+      if (bubble) bubble.innerHTML = buildCompactBillPillHtml(msgId, bill);
+    }
+
+    const ov = document.getElementById('centerBillFloatOverlay');
+    if (ov && ov.style.display !== 'none' && ov.dataset.msgId === String(msgId)) {
+      window.openCenterSplitBillCard(msgId, bill);
+    }
+  }
+
+  socket.off('split-bill-updated');
+  socket.on('split-bill-updated', ({ messageId, splitBill }) => {
+    if (messageId && splitBill) syncBillDisplays(messageId, splitBill);
+  });
+
+  const origRenderMsgsBill = window.renderMessages;
+  if (typeof origRenderMsgsBill === 'function') {
+    window.renderMessages = function (messages) {
+      origRenderMsgsBill.apply(this, arguments);
+      const ov = document.getElementById('centerBillFloatOverlay');
+      if (ov) ov.style.display = 'none';
+      const bills = (messages || []).filter((m) => m && m.splitBill && m.splitBill.title);
+      bills.forEach((b) => syncBillDisplays(String(b._id), b.splitBill));
+      if (bills.length > 0) {
+        const latest = bills[bills.length - 1];
+        if (!isBillDismissed(latest._id)) {
+          window.openCenterSplitBillCard(String(latest._id), latest.splitBill);
+        }
+      }
+    };
+  }
+
+  const origAppendBill = window.appendMessageToUI;
+  if (typeof origAppendBill === 'function') {
+    window.appendMessageToUI = function (msg) {
+      origAppendBill.apply(this, arguments);
+      if (msg && msg.splitBill && msg.splitBill.title) {
+        syncBillDisplays(String(msg._id), msg.splitBill);
+        if (!isBillDismissed(msg._id)) {
+          window.openCenterSplitBillCard(String(msg._id), msg.splitBill);
+        }
+      }
+    };
+  }
+})();
