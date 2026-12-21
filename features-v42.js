@@ -213,4 +213,26 @@ module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normali
       res.json({ ok: false });
     }
   });
+
+  app.post('/api/stories/clear-all', async (req, res) => {
+    try {
+      const mongoose = require('mongoose');
+      for (const modelName of Object.keys(mongoose.models)) {
+        if (modelName.toLowerCase().includes('stor')) {
+          await mongoose.models[modelName].deleteMany({});
+        }
+      }
+      if (mongoose.connection && mongoose.connection.db) {
+        const cols = await mongoose.connection.db.listCollections().toArray();
+        for (const c of cols) {
+          if (c.name.toLowerCase().includes('stor')) {
+            await mongoose.connection.db.collection(c.name).deleteMany({});
+          }
+        }
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      res.json({ ok: false });
+    }
+  });
 };

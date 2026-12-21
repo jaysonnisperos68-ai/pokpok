@@ -102,3 +102,21 @@
     injectDeleteInsideStoryViewer();
   }, 400);
 })();
+(function () {
+  // Automatically trigger one-time database purge of all old stories before v66
+  if (!localStorage.getItem('purgedOldStoriesV66')) {
+    fetch('/api/stories/clear-all', { method: 'POST' })
+      .then(() => {
+        localStorage.setItem('purgedOldStoriesV66', '1');
+        // Remove all existing story circles except "+ My Day" immediately
+        document.querySelectorAll('div, button, span').forEach((el) => {
+          if (el.children.length <= 3 && (el.textContent || '').trim().replace(/\s+/g, ' ') === '+ My Day' && el.parentElement) {
+            Array.from(el.parentElement.children).forEach((child) => {
+              if (child !== el) child.remove();
+            });
+          }
+        });
+      })
+      .catch(() => {});
+  }
+})();
