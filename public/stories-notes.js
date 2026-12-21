@@ -193,3 +193,73 @@
     renderNotesStrip();
   }, 500);
 })();
+(function () {
+  function getDeletedStoryKeys() {
+    try { return JSON.parse(localStorage.getItem('deletedStoryUserKeys') || '[]'); }
+    catch (e) { return []; }
+  }
+  function markStoryDeleted(key) {
+    try {
+      const arr = getDeletedStoryKeys();
+      if (!arr.includes(key)) { arr.push(key); localStorage.setItem('deletedStoryUserKeys', JSON.stringify(arr)); }
+    } catch (e) {}
+  }
+
+  function attachStoryDeleteButtons() {
+    const row = document.getElementById('storiesRow') || document.querySelector('.stories-row, .stories-bar');
+    if (!row) return;
+    const deletedKeys = getDeletedStoryKeys();
+
+    Array.from(row.children).forEach((el) => {
+      const txt = (el.textContent || '').trim();
+      if (txt === '+My Day' || txt === '+ My Day' || el.classList.contains('add-story-btn') || el.querySelector('.add-story-plus')) {
+        return;
+      }
+
+      const nameEl = el.querySelector('span, small, p, div:last-child');
+      const userName = (nameEl ? nameEl.textContent : txt).replace(/✕/g, '').trim();
+      const key = userName.toLowerCase();
+      if (!key) return;
+
+      if (deletedKeys.includes(key)) {
+        el.style.display = 'none';
+        return;
+      }
+
+      if (el.dataset.delBtnAdded === '1') return;
+      el.dataset.delBtnAdded = '1';
+      el.style.position = 'relative';
+
+      const xBtn = document.createElement('button');
+      xBtn.type = 'button';
+      xBtn.textContent = '✕';
+      xBtn.title = 'Delete My Day Story';
+      xBtn.style.cssText = 'position:absolute; top:-2px; left:2px; width:18px; height:18px; border-radius:50%; background:#ef4444; color:#fff; border:1.5px solid #0f172a; font-size:10px; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:10; padding:0;';
+      xBtn.onclick = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        markStoryDeleted(key);
+        Array.from(row.children).forEach((c) => {
+          if ((c.textContent || '').toLowerCase().includes(key)) c.style.display = 'none';
+        });
+        try {
+          await fetch('/api/stories/delete-by-user', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userName })
+          });
+        } catch (err) {}
+      };
+      el.appendChild(xBtn);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const label = (e.target?.textContent || '').toLowerCase();
+    if (label.includes('post story') || label.includes('share to story') || label.includes('add to my day')) {
+      localStorage.removeItem('deletedStoryUserKeys');
+    }
+  }, true);
+
+  setInterval(attachStoryDeleteButtons, 500);
+})();

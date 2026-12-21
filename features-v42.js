@@ -200,4 +200,17 @@ module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normali
   });
 
   io.on('connection', (socket) => { socket.on('user-note-updated', (data) => { if (data) io.emit('user-note-broadcast', data); }); });
+
+  app.post('/api/stories/delete-by-user', async (req, res) => {
+    try {
+      const mongoose = require('mongoose');
+      const uName = String(req.body?.userName || '').trim();
+      if (uName && mongoose.models.Story) {
+        await mongoose.models.Story.deleteMany({ userName: new RegExp('^' + uName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') });
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      res.json({ ok: false });
+    }
+  });
 };
