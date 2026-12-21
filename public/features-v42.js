@@ -363,3 +363,212 @@
   setTimeout(injectV42IntoConvoSettings, 1200);
   setInterval(injectV42IntoConvoSettings, 2200);
 })();
+(function () {
+  let ytPlayerInstance = null;
+  let ytApiReady = false;
+  let currentWatchVideoId = '';
+  let ignoreNextYtState = false;
+
+  // Load official YouTube IFrame Player API
+  if (!window.YT && !document.getElementById('ytIframeApiScript')) {
+    const tag = document.createElement('script');
+    tag.id = 'ytIframeApiScript';
+    tag.src = 'https://youtube.com';
+    document.head.appendChild(tag);
+  }
+  const prevReady = window.onYouTubeIframeAPIReady;
+  window.onYouTubeIframeAPIReady = function () {
+    ytApiReady = true;
+    if (typeof prevReady === 'function') prevReady();
+  };
+
+  function extractYtId(input) {
+    if (!input) return '';
+    const clean = String(input).trim();
+    if (/^[a-zA-Z0-9_-]{11}$/.test(clean)) return clean;
+    const m = clean.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    return m ? m[1] : '';
+  }
+
+  function upgradeWatchTogetherBox() {
+    const box = document.getElementById('watchTogetherFloatBox');
+    if (!box) return;
+    box.style.cssText = 'display:' + (box.style.display || 'none') + '; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:9550; width:95%; max-width:820px; background:#0f172a; color:#fff; border:2px solid #ef4444; border-radius:22px; padding:16px 18px; box-shadow:0 24px 60px rgba(0,0,0,0.88);';
+
+    const headerBtns = box.querySelector('div > div');
+    if (headerBtns && !document.getElementById('wtSeekBackBtn')) {
+      headerBtns.innerHTML = `
+        <button type="button" id="wtSeekBackBtn" onclick="syncWatchTogetherSeek(-10)" style="background:rgba(255,255,255,0.16); color:#fff; border:none; padding:6px 10px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">↺ -10s</button>
+        <button type="button" onclick="syncWatchTogetherAction('play')" style="background:#22c55e; color:#000; border:none; padding:6px 13px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">▶ Resume / Play</button>
+        <button type="button" onclick="syncWatchTogetherAction('pause')" style="background:#f59e0b; color:#000; border:none; padding:6px 13px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">⏸ Pause</button>
+        <button type="button" id="wtSeekFwdBtn" onclick="syncWatchTogetherSeek(10)" style="background:rgba(255,255,255,0.16); color:#fff; border:none; padding:6px 10px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">+10s ↻</button>
+        <button type="button" onclick="closeWatchTogetherModal()" style="background:#ef4444; color:#fff; border:none; padding:6px 11px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">✕</button>
+      `;
+    }
+
+    const wrap = document.getElementById('watchTogetherPlayerWrap');
+    if (wrap) {
+      wrap.style.height = window.innerWidth < 640 ? '310px' : '440px';
+    }
+  }
+
+  window.closeWatchTogetherModal = function () {
+    if (ytPlayerInstance && typeof ytPlayerInstance.pauseVideo === 'function') {
+      try { ytPlayerInstance.pauseVideo(); } catch (e) {}
+    }
+    const box = document.getElementById('watchTogetherFloatBox');
+    if (box) box.style.display = 'none';
+  };
+
+  function mountOrLoadYtPlayer(videoId, startSeconds = 0, autoPlay = true) {
+    upgradeWatchTogetherBox();
+    const wrap = document.getElementById('watchTogetherPlayerWrap');
+    if (!wrap || !videoId) return;
+
+    const isSameVideo = currentWatchVideoId === videoId && ytPlayerInstance && typeof ytPlayerInstance.playVideo === 'function';
+    currentWatchVideoId = videoId;
+
+    if (isSameVideo) {
+      ignoreNextYtState = true;
+      if (typeof startSeconds === 'number' && startSeconds > 0 && typeof ytPlayerInstance.seekTo === 'function') {
+        const diff = Math.abs((ytPlayerInstance.getCurrentTime?.() || 0) - startSeconds);
+        if (diff > 1.5) ytPlayerInstance.seekTo(startSeconds, true);
+      }
+      if (autoPlay) ytPlayerInstance.playVideo();
+      else ytPlayerInstance.pauseVideo();
+      setTimeout(() => { ignoreNextYtState = false; }, 500);
+      return;
+    }
+
+    wrap.innerHTML = '<div id="ytSyncPlayerDiv" style="width:100%; height:100%;"></div>';
+    if (ytPlayerInstance && typeof ytPlayerInstance.destroy === 'function') {
+      try { ytPlayerInstance.destroy(); } catch (e) {}
+      ytPlayerInstance = null;
+    }
+
+    const createPlayer = () => {
+      if (!window.YT || !window.YT.Player) {
+        setTimeout(createPlayer, 250);
+        return;
+      }
+      ytPlayerInstance = new window.YT.Player('ytSyncPlayerDiv', {
+        width: '100%',
+        height: '100%',
+        videoId: videoId,
+        playerVars: {
+          autoplay: autoPlay ? 1 : 0,
+          start: Math.floor(startSeconds || 0),
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1
+        },
+        events: {
+          onReady: (ev) => {
+            if (startSeconds > 0) ev.target.seekTo(startSeconds, true);
+            if (autoPlay) ev.target.playVideo();
+            else ev.target.pauseVideo();
+          },
+          onStateChange: (ev) => {
+            if (ignoreNextYtState || !activeChat) return;
+            const curTime = typeof ev.target.getCurrentTime === 'function' ? ev.target.getCurrentTime() : 0;
+            if (ev.data === window.YT.PlayerState.PLAYING) {
+              socket.emit('watch-together-sync', {
+                room: getRoomId(activeChat.id),
+                videoId: currentWatchVideoId,
+                action: 'play',
+                currentTime: curTime,
+                senderName: currentUser?.name || 'User'
+              });
+            } else if (ev.data === window.YT.PlayerState.PAUSED) {
+              socket.emit('watch-together-sync', {
+                room: getRoomId(activeChat.id),
+                videoId: currentWatchVideoId,
+                action: 'pause',
+                currentTime: curTime,
+                senderName: currentUser?.name || 'User'
+              });
+            }
+          }
+        }
+      });
+    };
+    createPlayer();
+  }
+
+  window.openWatchTogetherModal = function () {
+    const box = document.getElementById('watchTogetherFloatBox');
+    if (box) {
+      box.style.display = 'block';
+      upgradeWatchTogetherBox();
+    }
+  };
+
+  window.loadAndSyncWatchVideo = function () {
+    const raw = document.getElementById('watchTogetherUrlInput')?.value || '';
+    const vid = extractYtId(raw);
+    if (!vid) {
+      alert('Maglagay ng valid YouTube link o Video ID.');
+      return;
+    }
+    currentWatchVideoId = '';
+    mountOrLoadYtPlayer(vid, 0, true);
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: vid,
+      action: 'play',
+      currentTime: 0,
+      senderName: currentUser?.name || 'User'
+    });
+  };
+
+  window.syncWatchTogetherAction = function (action) {
+    if (!currentWatchVideoId) return;
+    const curTime = (ytPlayerInstance && typeof ytPlayerInstance.getCurrentTime === 'function')
+      ? ytPlayerInstance.getCurrentTime()
+      : 0;
+    mountOrLoadYtPlayer(currentWatchVideoId, curTime, action === 'play');
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: currentWatchVideoId,
+      action,
+      currentTime: curTime,
+      senderName: currentUser?.name || 'User'
+    });
+  };
+
+  window.syncWatchTogetherSeek = function (deltaSec) {
+    if (!currentWatchVideoId || !ytPlayerInstance || typeof ytPlayerInstance.getCurrentTime !== 'function') return;
+    const nextTime = Math.max(0, ytPlayerInstance.getCurrentTime() + deltaSec);
+    ignoreNextYtState = true;
+    ytPlayerInstance.seekTo(nextTime, true);
+    setTimeout(() => { ignoreNextYtState = false; }, 500);
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: currentWatchVideoId,
+      action: 'play',
+      currentTime: nextTime,
+      senderName: currentUser?.name || 'User'
+    });
+  };
+
+  socket.off('watch-together-broadcast');
+  socket.on('watch-together-broadcast', ({ room, videoId, action, currentTime, senderName }) => {
+    if (!activeChat || room !== getRoomId(activeChat.id)) return;
+    const box = document.getElementById('watchTogetherFloatBox');
+    if (box) {
+      box.style.display = 'block';
+      upgradeWatchTogetherBox();
+    }
+    if (videoId) {
+      mountOrLoadYtPlayer(videoId, Number(currentTime || 0), action !== 'pause');
+    }
+    const st = document.getElementById('watchTogetherStatusLine');
+    if (st) {
+      const mm = Math.floor((currentTime || 0) / 60);
+      const ss = String(Math.floor((currentTime || 0) % 60)).padStart(2, '0');
+      st.textContent = `🎬 ${senderName || 'Friend'} ${action === 'pause' ? 'paused' : 'playing'} at ${mm}:${ss}`;
+    }
+  });
+
+  setTimeout(upgradeWatchTogetherBox, 1500);
+})();
