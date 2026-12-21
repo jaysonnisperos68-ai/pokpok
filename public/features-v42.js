@@ -1287,3 +1287,106 @@
   window.addEventListener('resize', compactMobileWatchUrlBar);
   setInterval(compactMobileWatchUrlBar, 1000);
 })();
+(function () {
+  if (!document.getElementById('uiCleanV55Styles')) {
+    const st = document.createElement('style');
+    st.id = 'uiCleanV55Styles';
+    st.textContent = `
+      /* 1. Single-line header name & status so it NEVER overlaps header icons */
+      .chat-header-info {
+        min-width: 0 !important;
+        flex: 1 1 auto !important;
+        overflow: hidden !important;
+      }
+      #headerName {
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        display: block !important;
+        font-size: 15.5px !important;
+      }
+      #headerStatus {
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        display: block !important;
+        font-size: 11.5px !important;
+        opacity: 0.85 !important;
+        max-width: 100% !important;
+      }
+
+      /* 2. Cleaner mobile header with only Call, Video, and Info/Tools */
+      @media (max-width: 920px) {
+        .chat-header {
+          padding: 8px 10px !important;
+          gap: 8px !important;
+        }
+        #privacyBlurHeaderBtn,
+        button[onclick="openSearchGalleryModal()"],
+        button[onclick="openChatSettingsModal()"] {
+          display: none !important;
+        }
+      }
+
+      /* 3. Slimmer AI Smart Replies bar */
+      #aiSmartRepliesBar {
+        padding: 5px 10px !important;
+        gap: 6px !important;
+        scrollbar-width: none !important;
+      }
+      #aiSmartRepliesBar::-webkit-scrollbar {
+        display: none !important;
+      }
+      #aiSmartRepliesBar button {
+        padding: 5px 10px !important;
+        font-size: 11.5px !important;
+        border-radius: 14px !important;
+      }
+
+      /* 4. Subtle dark contrast over animated wallpapers & aligned input bar */
+      #messagesArea {
+        background-color: rgba(10, 15, 28, 0.34) !important;
+        background-blend-mode: darken !important;
+      }
+      .msg-time {
+        text-shadow: 0 1px 3px rgba(0,0,0,0.85) !important;
+        font-weight: 600 !important;
+      }
+      .chat-input-area {
+        padding: 7px 10px !important;
+        gap: 6px !important;
+        align-items: center !important;
+      }
+      #messageInput {
+        height: 38px !important;
+        padding: 0 14px !important;
+        font-size: 13.5px !important;
+      }
+      .send-btn {
+        height: 38px !important;
+        padding: 0 16px !important;
+        font-size: 13.5px !important;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function addMovedHeaderToolsToInfoDrawer() {
+    const box = document.getElementById('convoToolsSettingsBox');
+    if (box && !document.getElementById('convoPrivacyBlurBtn')) {
+      box.insertAdjacentHTML('afterbegin', `
+        <button type="button" id="convoSearchChatBtn" onclick="document.getElementById('mobileCloseInfoBtn')?.click(); openSearchGalleryModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">🔍</span><span>Search Messages & Media</span>
+        </button>
+        <button type="button" id="convoSettingsGearBtn" onclick="document.getElementById('mobileCloseInfoBtn')?.click(); openChatSettingsModal();" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">⚙️</span><span>Chat Theme, Wallpaper & Settings</span>
+        </button>
+        <button type="button" id="convoPrivacyBlurBtn" onclick="document.body.classList.toggle('privacy-blur-active');" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">🕶️</span><span>Toggle Privacy Screen Blur</span>
+        </button>
+      `);
+    }
+  }
+
+  setInterval(addMovedHeaderToolsToInfoDrawer, 1500);
+})();
