@@ -1,0 +1,131 @@
+module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normalizeMessage, getPrivateRoom, isGroupRoom }) {
+  const roomMetaSchema = new mongoose.Schema({
+    room: { type: String, unique: true, index: true },
+    nicknames: { type: mongoose.Schema.Types.Mixed, default: {} },
+    watchVideoId: { type: String, default: '' },
+    watchPlaying: { type: Boolean, default: false }
+  }, { timestamps: true, strict: false });
+
+  const RoomMeta = mongoose.models.RoomMeta || mongoose.model('RoomMeta', roomMetaSchema);
+
+  app.get('/api/room-meta/:room', async (req, res) => {
+    try {
+      const doc = await RoomMeta.findOne({ room: req.params.room }).lean();
+      res.json(doc || { room: req.params.room, nicknames: {}, watchVideoId: '', watchPlaying: false });
+    } catch (e) {
+      res.json({ room: req.params.room, nicknames: {}, watchVideoId: '', watchPlaying: false });
+    }
+  });
+
+  app.post('/api/room-nickname', async (req, res) => {
+    try {
+      const { room, targetUserId, nickname } = req.body;
+      if (!room || !targetUserId) return res.status(400).json({ error: 'Missing fields' });
+
+      let doc = await RoomMeta.findOne({ room });
+      if (!doc) doc = await RoomMeta.create({ room, nicknames: {} });
+
+      const nicks = Object.assign({}, doc.nicknames || {});
+      if (nickname && String(nickname).trim()) {
+        nicks[String(targetUserId)] = String(nickname).trim();
+      } else {
+        delete nicks[String(targetUserId)];
+      }
+      doc.nicknames = nicks;
+      doc.markModified('nicknames');
+      await doc.save();
+
+      io.emit('room-nickname-updated', { room, nicknames: nicks });
+      res.json({ room, nicknames: nicks });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  io.on('connection', (socket) => {
+    socket.on('watch-together-sync', async ({ room, videoId, action, currentTime, senderName }) => {
+      if (!room) return;
+      try {
+        if (videoId) {
+          await RoomMeta.findOneAndUpdate(
+            { room },
+            { room, watchVideoId: String(videoId), watchPlaying: action !== 'pause' },
+            { upsert: true }
+          );
+        }
+      } catch (e) {}
+      io.emit('watch-together-broadcast', { room, videoId, action, currentTime, senderName });
+    });
+  });
+
+  app.post('/api/split-bill/create', async (req, res) => {
+    try {
+      const { senderId, senderName, senderAvatar, senderColor, receiverId, title, totalAmount, participants } = req.body;
+      if (!senderId || !title || !totalAmount) return res.status(400).json({ error: 'Missing bill details' });
+
+      const amt = Number(totalAmount);
+      if (isNaN(amt) || amt <= 0) return res.status(400).json({ error: 'Invalid amount' });
+
+      const isGroup = !receiverId || isGroupRoom(receiverId);
+      const room = isGroup ? (receiverId || 'global') : getPrivateRoom(senderId, receiverId);
+
+      const cleanMembers = Array.isArray(participants) && participants.length > 0
+        ? participants.map((p) => ({
+            userId: String(p.userId),
+            name: String(p.name || 'User'),
+            paid: String(p.userId) === String(senderId)
+          }))
+        : [{ userId: String(senderId), name: String(senderName || 'User'), paid: true }];
+
+      const splitBill = {
+        title: String(title).trim(),
+        totalAmount: amt,
+        createdBy: String(senderId),
+        createdByName: String(senderName || 'User'),
+        members: cleanMembers
+      };
+
+      const saved = await Message.create({
+        msgId: 'bill_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        room,
+        senderId: String(senderId),
+        senderName: senderName || 'User',
+        senderAvatar: senderAvatar || '',
+        senderColor: senderColor || '#0084ff',
+        receiverId: isGroup ? String(room) : String(receiverId),
+        text: `💸 Split Bill: ${splitBill.title} (₱${amt.toLocaleString()})`,
+        splitBill,
+        seenBy: [String(senderId)],
+        reactions: []
+      });
+
+      const plain = normalizeMessage(saved);
+      plain.splitBill = saved.splitBill;
+      io.emit('new-message', plain);
+      res.json(plain);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/split-bill/toggle-paid', async (req, res) => {
+    try {
+      const { messageId, userId } = req.body;
+      const msg = await Message.findById(messageId);
+      if (!msg || !msg.splitBill) return res.status(404).json({ error: 'Bill not found' });
+
+      const uid = String(userId);
+      const member = (msg.splitBill.members || []).find((m) => String(m.userId) === uid);
+      if (!member) return res.status(403).json({ error: 'Hindi ka kasali sa split bill na ito.' });
+
+      member.paid = !member.paid;
+      msg.markModified('splitBill');
+      await msg.save();
+
+      io.emit('split-bill-updated', { messageId: String(msg._id), room: msg.room, splitBill: msg.splitBill });
+      res.json(msg.splitBill);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+};
