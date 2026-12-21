@@ -1261,3 +1261,29 @@
 
   setInterval(applyPhoneWatchPartyLayout, 1200);
 })();
+(function () {
+  function compactMobileWatchUrlBar() {
+    const isMob = window.innerWidth <= 859;
+    const loadBtn = document.querySelector('button[onclick="loadUniversalWatchUrl()"]');
+    const localLbl = document.querySelector('#tiktokWatchRoomOverlay label');
+    const shareBtn = document.getElementById('wtShareScreenBtn');
+    if (loadBtn) {
+      loadBtn.innerHTML = isMob ? '▶' : '▶ Load';
+      loadBtn.title = 'Load Video Link';
+      if (isMob) loadBtn.style.padding = '7px 12px';
+    }
+    if (localLbl) {
+      const inp = localLbl.querySelector('input');
+      localLbl.innerHTML = isMob ? '📁' : '📁 Local Video';
+      if (inp) localLbl.appendChild(inp);
+      localLbl.title = 'Choose Local Video';
+      if (isMob) localLbl.style.padding = '7px 11px';
+    }
+    if (shareBtn && !shareBtn.textContent.includes('Stop')) {
+      shareBtn.textContent = isMob ? '🖥️ Share' : '🖥️ Share Screen / Movie';
+      if (isMob) shareBtn.style.padding = '7px 10px';
+    }
+  }
+  window.addEventListener('resize', compactMobileWatchUrlBar);
+  setInterval(compactMobileWatchUrlBar, 1000);
+})();
