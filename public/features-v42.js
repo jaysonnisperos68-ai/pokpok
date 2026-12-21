@@ -1428,3 +1428,15 @@
   `;
   document.head.appendChild(st);
 })();
+(function () {
+  const origRender57 = window.renderMessages;
+  if (typeof origRender57 === 'function') {
+    window.renderMessages = function (messages) {
+      origRender57.apply(this, arguments);
+      const pollOv = document.getElementById('centerPollFloatOverlay');
+      if (pollOv) pollOv.style.display = 'none';
+      const billOv = document.getElementById('centerBillFloatOverlay');
+      if (billOv) billOv.style.display = 'none';
+    };
+  }
+})();
