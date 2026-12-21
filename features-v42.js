@@ -187,4 +187,15 @@ module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normali
       return res.status(500).json({ error: 'Hindi ma-resolve ang video link na ito.' });
     }
   });
+
+  io.on('connection', (socket) => {
+    socket.on('wt-rtc-signal', ({ room, toSocketId, fromUserId, fromName, signalType, sdp, candidate }) => {
+      if (!room) return;
+      if (toSocketId) {
+        io.to(toSocketId).emit('wt-rtc-signal', { room, fromSocketId: socket.id, fromUserId, fromName, signalType, sdp, candidate });
+      } else {
+        socket.broadcast.emit('wt-rtc-signal', { room, fromSocketId: socket.id, fromUserId, fromName, signalType, sdp, candidate });
+      }
+    });
+  });
 };

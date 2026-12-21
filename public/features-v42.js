@@ -835,3 +835,135 @@
     }
   };
 })();
+(function () {
+  let wtLocalStream = null;
+  const wtHostPeers = {};
+  let wtViewerPc = null;
+  const rtcConfig = { iceServers: [{ urls: 'stun:google.com' }, { urls: 'stun:google.com' }] };
+
+  function injectScreenShareButton() {
+    const localLbl = document.querySelector('#tiktokWatchRoomOverlay label');
+    if (localLbl && !document.getElementById('wtShareScreenBtn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'wtShareScreenBtn';
+      btn.onclick = toggleWtScreenShare;
+      btn.style.cssText = 'background:#10b981; color:#042f2e; border:none; padding:8px 12px; border-radius:10px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;';
+      btn.textContent = '🖥️ Share Screen / Movie';
+      localLbl.parentElement.appendChild(btn);
+    }
+  }
+
+  window.stopWtScreenShare = function (silent = false) {
+    if (wtLocalStream) { wtLocalStream.getTracks().forEach((t) => t.stop()); wtLocalStream = null; }
+    Object.values(wtHostPeers).forEach((pc) => { try { pc.close(); } catch (e) {} });
+    for (const k in wtHostPeers) delete wtHostPeers[k];
+    const btn = document.getElementById('wtShareScreenBtn');
+    if (btn) { btn.style.background = '#10b981'; btn.style.color = '#042f2e'; btn.textContent = '🖥️ Share Screen / Movie'; }
+    if (!silent && activeChat) {
+      socket.emit('wt-rtc-signal', { room: getRoomId(activeChat.id), fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Host', signalType: 'stop-share' });
+    }
+  };
+
+  window.toggleWtScreenShare = async function () {
+    if (wtLocalStream) { stopWtScreenShare(false); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      alert('Hindi supported ang Screen Share sa browser na ito (gamitin ang Chrome/Edge sa Desktop/Laptop).');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: true });
+      wtLocalStream = stream;
+      const container = document.getElementById('wtPlayerContainer');
+      if (container) {
+        container.innerHTML = '<video id="wtScreenShareVideo" autoplay muted playsinline style="width:100%; height:100%; object-fit:contain; background:#000;"></video>';
+        document.getElementById('wtScreenShareVideo').srcObject = stream;
+      }
+      const btn = document.getElementById('wtShareScreenBtn');
+      if (btn) { btn.style.background = '#ef4444'; btn.style.color = '#fff'; btn.textContent = '⏹ Stop Sharing'; }
+      const banner = document.getElementById('wtSyncBanner');
+      if (banner) banner.textContent = '🖥️ Live Screen / Movie Streaming Active';
+      stream.getVideoTracks()[0].onended = () => stopWtScreenShare(false);
+      socket.emit('wt-rtc-signal', { room: getRoomId(activeChat.id), fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Host', signalType: 'host-ready' });
+    } catch (err) {
+      if (err && err.name !== 'NotAllowedError') alert('Hindi masimulan ang screen share: ' + err.message);
+    }
+  };
+
+  async function createOfferForViewer(viewerSocketId, room) {
+    if (!wtLocalStream || !viewerSocketId) return;
+    if (wtHostPeers[viewerSocketId]) { try { wtHostPeers[viewerSocketId].close(); } catch (e) {} }
+    const pc = new RTCPeerConnection(rtcConfig);
+    wtHostPeers[viewerSocketId] = pc;
+    wtLocalStream.getTracks().forEach((track) => pc.addTrack(track, wtLocalStream));
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) socket.emit('wt-rtc-signal', { room, toSocketId: viewerSocketId, fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Host', signalType: 'candidate', candidate: ev.candidate });
+    };
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    socket.emit('wt-rtc-signal', { room, toSocketId: viewerSocketId, fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Host', signalType: 'offer', sdp: pc.localDescription });
+  }
+
+  socket.on('wt-rtc-signal', async ({ room, fromSocketId, fromName, signalType, sdp, candidate }) => {
+    if (!activeChat || room !== getRoomId(activeChat.id)) return;
+    if (signalType === 'host-ready') {
+      const ov = document.getElementById('tiktokWatchRoomOverlay');
+      if (ov) ov.style.display = 'flex';
+      socket.emit('wt-rtc-signal', { room, toSocketId: fromSocketId, fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Viewer', signalType: 'viewer-join' });
+      return;
+    }
+    if (signalType === 'viewer-join' && wtLocalStream) { await createOfferForViewer(fromSocketId, room); return; }
+    if (signalType === 'offer') {
+      const ov = document.getElementById('tiktokWatchRoomOverlay');
+      if (ov) ov.style.display = 'flex';
+      if (wtViewerPc) { try { wtViewerPc.close(); } catch (e) {} }
+      wtViewerPc = new RTCPeerConnection(rtcConfig);
+      wtViewerPc.ontrack = (ev) => {
+        const container = document.getElementById('wtPlayerContainer');
+        if (container && ev.streams && ev.streams[0]) {
+          container.innerHTML = '<video id="wtRemoteStreamVideo" autoplay playsinline controls style="width:100%; height:100%; object-fit:contain; background:#000;"></video>';
+          const vid = document.getElementById('wtRemoteStreamVideo');
+          vid.srcObject = ev.streams[0];
+          vid.play().catch(() => {});
+        }
+        const banner = document.getElementById('wtSyncBanner');
+        if (banner) banner.textContent = `🖥️ Watching ${fromName || 'Host'}'s Live Screen`;
+      };
+      wtViewerPc.onicecandidate = (ev) => {
+        if (ev.candidate) socket.emit('wt-rtc-signal', { room, toSocketId: fromSocketId, fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Viewer', signalType: 'candidate', candidate: ev.candidate });
+      };
+      await wtViewerPc.setRemoteDescription(new RTCSessionDescription(sdp));
+      const answer = await wtViewerPc.createAnswer();
+      await wtViewerPc.setLocalDescription(answer);
+      socket.emit('wt-rtc-signal', { room, toSocketId: fromSocketId, fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Viewer', signalType: 'answer', sdp: wtViewerPc.localDescription });
+      return;
+    }
+    if (signalType === 'answer' && wtHostPeers[fromSocketId]) { await wtHostPeers[fromSocketId].setRemoteDescription(new RTCSessionDescription(sdp)); return; }
+    if (signalType === 'candidate' && candidate) {
+      const targetPc = wtHostPeers[fromSocketId] || wtViewerPc;
+      if (targetPc) { try { await targetPc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {} }
+      return;
+    }
+    if (signalType === 'stop-share') {
+      if (wtViewerPc) { try { wtViewerPc.close(); } catch (e) {} wtViewerPc = null; }
+      const banner = document.getElementById('wtSyncBanner');
+      if (banner) banner.textContent = `⏹ ${fromName || 'Host'} stopped screen sharing.`;
+    }
+  });
+
+  const origOpenWt = window.openWatchTogetherModal;
+  window.openWatchTogetherModal = function () {
+    if (typeof origOpenWt === 'function') origOpenWt();
+    injectScreenShareButton();
+    if (activeChat) socket.emit('wt-rtc-signal', { room: getRoomId(activeChat.id), fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Viewer', signalType: 'viewer-join' });
+  };
+
+  const origCloseWt = window.closeTikTokWatchRoom;
+  window.closeTikTokWatchRoom = function () {
+    stopWtScreenShare(false);
+    if (wtViewerPc) { try { wtViewerPc.close(); } catch (e) {} wtViewerPc = null; }
+    if (typeof origCloseWt === 'function') origCloseWt();
+  };
+
+  setInterval(injectScreenShareButton, 1800);
+})();
