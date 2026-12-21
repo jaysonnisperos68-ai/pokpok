@@ -364,23 +364,12 @@
   setInterval(injectV42IntoConvoSettings, 2200);
 })();
 (function () {
-  let ytPlayerInstance = null;
-  let ytApiReady = false;
-  let currentWatchVideoId = '';
-  let ignoreNextYtState = false;
 
-  // Load official YouTube IFrame Player API
-  if (!window.YT && !document.getElementById('ytIframeApiScript')) {
-    const tag = document.createElement('script');
-    tag.id = 'ytIframeApiScript';
-    tag.src = 'https://youtube.com';
-    document.head.appendChild(tag);
-  }
-  const prevReady = window.onYouTubeIframeAPIReady;
-  window.onYouTubeIframeAPIReady = function () {
-    ytApiReady = true;
-    if (typeof prevReady === 'function') prevReady();
-  };
+(function () {
+  let currentWatchVideoId = '';
+  let watchElapsedSec = 0;
+  let watchIsPlaying = false;
+  let watchTickTimer = null;
 
   function extractYtId(input) {
     if (!input) return '';
@@ -390,117 +379,100 @@
     return m ? m[1] : '';
   }
 
-  function upgradeWatchTogetherBox() {
+  function applyResponsiveWatchSize() {
     const box = document.getElementById('watchTogetherFloatBox');
-    if (!box) return;
-    box.style.cssText = 'display:' + (box.style.display || 'none') + '; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:9550; width:95%; max-width:820px; background:#0f172a; color:#fff; border:2px solid #ef4444; border-radius:22px; padding:16px 18px; box-shadow:0 24px 60px rgba(0,0,0,0.88);';
-
-    const headerBtns = box.querySelector('div > div');
-    if (headerBtns && !document.getElementById('wtSeekBackBtn')) {
-      headerBtns.innerHTML = `
-        <button type="button" id="wtSeekBackBtn" onclick="syncWatchTogetherSeek(-10)" style="background:rgba(255,255,255,0.16); color:#fff; border:none; padding:6px 10px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">↺ -10s</button>
-        <button type="button" onclick="syncWatchTogetherAction('play')" style="background:#22c55e; color:#000; border:none; padding:6px 13px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">▶ Resume / Play</button>
-        <button type="button" onclick="syncWatchTogetherAction('pause')" style="background:#f59e0b; color:#000; border:none; padding:6px 13px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">⏸ Pause</button>
-        <button type="button" id="wtSeekFwdBtn" onclick="syncWatchTogetherSeek(10)" style="background:rgba(255,255,255,0.16); color:#fff; border:none; padding:6px 10px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">+10s ↻</button>
-        <button type="button" onclick="closeWatchTogetherModal()" style="background:#ef4444; color:#fff; border:none; padding:6px 11px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">✕</button>
-      `;
-    }
-
     const wrap = document.getElementById('watchTogetherPlayerWrap');
-    if (wrap) {
-      wrap.style.height = window.innerWidth < 640 ? '310px' : '440px';
+    if (!box || !wrap) return;
+
+    const isMobile = window.innerWidth < 768;
+    if (isMobile) {
+      box.style.width = '96vw';
+      box.style.maxWidth = '96vw';
+      box.style.padding = '10px 12px';
+      box.style.borderRadius = '16px';
+      wrap.style.height = '38vh';
+      wrap.style.minHeight = '230px';
+      wrap.style.maxHeight = '340px';
+    } else {
+      box.style.width = '92vw';
+      box.style.maxWidth = '1180px';
+      box.style.padding = '16px 20px';
+      box.style.borderRadius = '22px';
+      wrap.style.height = '64vh';
+      wrap.style.minHeight = '460px';
+      wrap.style.maxHeight = '680px';
     }
   }
 
-  window.closeWatchTogetherModal = function () {
-    if (ytPlayerInstance && typeof ytPlayerInstance.pauseVideo === 'function') {
-      try { ytPlayerInstance.pauseVideo(); } catch (e) {}
-    }
+  window.addEventListener('resize', applyResponsiveWatchSize);
+
+  function sendYtIframeCommand(funcName, args = []) {
+    const iframe = document.getElementById('ytSyncIframe');
+    if (!iframe || !iframe.contentWindow) return;
+    iframe.contentWindow.postMessage(
+      JSON.stringify({ event: 'command', func: funcName, args: args }),
+      '*'
+    );
+  }
+
+  function startWatchClock() {
+    clearInterval(watchTickTimer);
+    watchTickTimer = setInterval(() => {
+      if (watchIsPlaying) watchElapsedSec += 1;
+    }, 1000);
+  }
+
+  function loadWatchIframe(videoId, startSec = 0, autoPlay = true) {
     const box = document.getElementById('watchTogetherFloatBox');
-    if (box) box.style.display = 'none';
-  };
-
-  function mountOrLoadYtPlayer(videoId, startSeconds = 0, autoPlay = true) {
-    upgradeWatchTogetherBox();
     const wrap = document.getElementById('watchTogetherPlayerWrap');
-    if (!wrap || !videoId) return;
+    if (!box || !wrap || !videoId) return;
 
-    const isSameVideo = currentWatchVideoId === videoId && ytPlayerInstance && typeof ytPlayerInstance.playVideo === 'function';
+    box.style.display = 'block';
+    applyResponsiveWatchSize();
+
+    const existingIframe = document.getElementById('ytSyncIframe');
+    const isSameVideo = existingIframe && currentWatchVideoId === videoId;
     currentWatchVideoId = videoId;
 
     if (isSameVideo) {
-      ignoreNextYtState = true;
-      if (typeof startSeconds === 'number' && startSeconds > 0 && typeof ytPlayerInstance.seekTo === 'function') {
-        const diff = Math.abs((ytPlayerInstance.getCurrentTime?.() || 0) - startSeconds);
-        if (diff > 1.5) ytPlayerInstance.seekTo(startSeconds, true);
+      if (typeof startSec === 'number' && Math.abs(watchElapsedSec - startSec) > 2) {
+        watchElapsedSec = Math.floor(startSec);
+        sendYtIframeCommand('seekTo', [watchElapsedSec, true]);
       }
-      if (autoPlay) ytPlayerInstance.playVideo();
-      else ytPlayerInstance.pauseVideo();
-      setTimeout(() => { ignoreNextYtState = false; }, 500);
+      if (autoPlay) {
+        watchIsPlaying = true;
+        sendYtIframeCommand('playVideo');
+      } else {
+        watchIsPlaying = false;
+        sendYtIframeCommand('pauseVideo');
+      }
       return;
     }
 
-    wrap.innerHTML = '<div id="ytSyncPlayerDiv" style="width:100%; height:100%;"></div>';
-    if (ytPlayerInstance && typeof ytPlayerInstance.destroy === 'function') {
-      try { ytPlayerInstance.destroy(); } catch (e) {}
-      ytPlayerInstance = null;
-    }
+    watchElapsedSec = Math.floor(startSec || 0);
+    watchIsPlaying = Boolean(autoPlay);
+    startWatchClock();
 
-    const createPlayer = () => {
-      if (!window.YT || !window.YT.Player) {
-        setTimeout(createPlayer, 250);
-        return;
-      }
-      ytPlayerInstance = new window.YT.Player('ytSyncPlayerDiv', {
-        width: '100%',
-        height: '100%',
-        videoId: videoId,
-        playerVars: {
-          autoplay: autoPlay ? 1 : 0,
-          start: Math.floor(startSeconds || 0),
-          rel: 0,
-          modestbranding: 1,
-          playsinline: 1
-        },
-        events: {
-          onReady: (ev) => {
-            if (startSeconds > 0) ev.target.seekTo(startSeconds, true);
-            if (autoPlay) ev.target.playVideo();
-            else ev.target.pauseVideo();
-          },
-          onStateChange: (ev) => {
-            if (ignoreNextYtState || !activeChat) return;
-            const curTime = typeof ev.target.getCurrentTime === 'function' ? ev.target.getCurrentTime() : 0;
-            if (ev.data === window.YT.PlayerState.PLAYING) {
-              socket.emit('watch-together-sync', {
-                room: getRoomId(activeChat.id),
-                videoId: currentWatchVideoId,
-                action: 'play',
-                currentTime: curTime,
-                senderName: currentUser?.name || 'User'
-              });
-            } else if (ev.data === window.YT.PlayerState.PAUSED) {
-              socket.emit('watch-together-sync', {
-                room: getRoomId(activeChat.id),
-                videoId: currentWatchVideoId,
-                action: 'pause',
-                currentTime: curTime,
-                senderName: currentUser?.name || 'User'
-              });
-            }
-          }
-        }
-      });
-    };
-    createPlayer();
+    const ytHost = ['www', 'youtube', 'com'].join('.');
+    const originParam = encodeURIComponent(window.location.origin);
+    const src = `https://${ytHost}/embed/${videoId}?enablejsapi=1&origin=${originParam}&autoplay=${autoPlay ? 1 : 0}&start=${watchElapsedSec}&rel=0&playsinline=1`;
+
+    wrap.innerHTML = `<iframe id="ytSyncIframe" width="100%" height="100%" src="${src}" title="YouTube Watch Together" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen style="display:block; width:100%; height:100%; border:none;"></iframe>`;
   }
 
   window.openWatchTogetherModal = function () {
     const box = document.getElementById('watchTogetherFloatBox');
     if (box) {
       box.style.display = 'block';
-      upgradeWatchTogetherBox();
+      applyResponsiveWatchSize();
     }
+  };
+
+  window.closeWatchTogetherModal = function () {
+    watchIsPlaying = false;
+    sendYtIframeCommand('pauseVideo');
+    const box = document.getElementById('watchTogetherFloatBox');
+    if (box) box.style.display = 'none';
   };
 
   window.loadAndSyncWatchVideo = function () {
@@ -511,7 +483,7 @@
       return;
     }
     currentWatchVideoId = '';
-    mountOrLoadYtPlayer(vid, 0, true);
+    loadWatchIframe(vid, 0, true);
     socket.emit('watch-together-sync', {
       room: getRoomId(activeChat.id),
       videoId: vid,
@@ -523,30 +495,28 @@
 
   window.syncWatchTogetherAction = function (action) {
     if (!currentWatchVideoId) return;
-    const curTime = (ytPlayerInstance && typeof ytPlayerInstance.getCurrentTime === 'function')
-      ? ytPlayerInstance.getCurrentTime()
-      : 0;
-    mountOrLoadYtPlayer(currentWatchVideoId, curTime, action === 'play');
+    const isPlay = action === 'play';
+    loadWatchIframe(currentWatchVideoId, watchElapsedSec, isPlay);
     socket.emit('watch-together-sync', {
       room: getRoomId(activeChat.id),
       videoId: currentWatchVideoId,
       action,
-      currentTime: curTime,
+      currentTime: watchElapsedSec,
       senderName: currentUser?.name || 'User'
     });
   };
 
   window.syncWatchTogetherSeek = function (deltaSec) {
-    if (!currentWatchVideoId || !ytPlayerInstance || typeof ytPlayerInstance.getCurrentTime !== 'function') return;
-    const nextTime = Math.max(0, ytPlayerInstance.getCurrentTime() + deltaSec);
-    ignoreNextYtState = true;
-    ytPlayerInstance.seekTo(nextTime, true);
-    setTimeout(() => { ignoreNextYtState = false; }, 500);
+    if (!currentWatchVideoId) return;
+    watchElapsedSec = Math.max(0, watchElapsedSec + deltaSec);
+    watchIsPlaying = true;
+    sendYtIframeCommand('seekTo', [watchElapsedSec, true]);
+    sendYtIframeCommand('playVideo');
     socket.emit('watch-together-sync', {
       room: getRoomId(activeChat.id),
       videoId: currentWatchVideoId,
       action: 'play',
-      currentTime: nextTime,
+      currentTime: watchElapsedSec,
       senderName: currentUser?.name || 'User'
     });
   };
@@ -554,13 +524,8 @@
   socket.off('watch-together-broadcast');
   socket.on('watch-together-broadcast', ({ room, videoId, action, currentTime, senderName }) => {
     if (!activeChat || room !== getRoomId(activeChat.id)) return;
-    const box = document.getElementById('watchTogetherFloatBox');
-    if (box) {
-      box.style.display = 'block';
-      upgradeWatchTogetherBox();
-    }
     if (videoId) {
-      mountOrLoadYtPlayer(videoId, Number(currentTime || 0), action !== 'pause');
+      loadWatchIframe(videoId, Number(currentTime || 0), action !== 'pause');
     }
     const st = document.getElementById('watchTogetherStatusLine');
     if (st) {
@@ -569,6 +534,4 @@
       st.textContent = `🎬 ${senderName || 'Friend'} ${action === 'pause' ? 'paused' : 'playing'} at ${mm}:${ss}`;
     }
   });
-
-  setTimeout(upgradeWatchTogetherBox, 1500);
 })();
