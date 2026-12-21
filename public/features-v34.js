@@ -643,3 +643,46 @@
   window.addEventListener('DOMContentLoaded', () => setTimeout(injectToolbarButtons, 400));
   setTimeout(injectToolbarButtons, 500);
 })();
+(function () {
+  function moveToolsToConvoSettings() {
+    const infoPanel = document.querySelector('.info-panel');
+    if (!infoPanel) return;
+
+    const btnSelectors = [
+      'button[onclick="openAiImageGenModal()"]',
+      '#miniGamesInputBtn',
+      '#scheduleMsgInputBtn',
+      'button[onclick="openCreatePollModal()"]'
+    ];
+    btnSelectors.forEach((sel) => {
+      const el = document.querySelector(sel);
+      if (el) el.style.display = 'none';
+    });
+
+    if (!document.getElementById('convoToolsSettingsBox')) {
+      const box = document.createElement('div');
+      box.id = 'convoToolsSettingsBox';
+      box.style.cssText = 'width:100%; display:flex; flex-direction:column; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid var(--border); text-align:left;';
+      box.innerHTML = `
+        <strong style="font-size:11.5px; color:var(--text-sub); letter-spacing:0.5px;">CONVERSATION TOOLS</strong>
+        <button type="button" onclick="openAiImageGenModal()" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">🎨</span><span>AI Image & Sticker Generator</span>
+        </button>
+        <button type="button" onclick="document.getElementById('miniGamesOverlay').style.display='flex'" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">🎮</span><span>Mini Chat Games (TTT / RPS)</span>
+        </button>
+        <button type="button" onclick="openScheduleMessageModal()" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">⏰</span><span>Schedule Message (Send Later)</span>
+        </button>
+        <button type="button" onclick="openCreatePollModal()" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">📊</span><span>Create Live Chat Poll</span>
+        </button>
+      `;
+      infoPanel.appendChild(box);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => setTimeout(moveToolsToConvoSettings, 650));
+  setTimeout(moveToolsToConvoSettings, 800);
+  setInterval(moveToolsToConvoSettings, 2000);
+})();
