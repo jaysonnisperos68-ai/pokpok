@@ -1390,3 +1390,41 @@
 
   setInterval(addMovedHeaderToolsToInfoDrawer, 1500);
 })();
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+    @media (max-width: 920px) {
+      .chat-header {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        padding-right: 10px !important;
+      }
+      .chat-header-left, .chat-user-info, .header-user-meta {
+        min-width: 0 !important;
+        flex: 1 1 auto !important;
+        max-width: calc(100vw - 175px) !important;
+        overflow: hidden !important;
+      }
+      #headerStatus, .chat-header small, .chat-header .status-text {
+        display: block !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        max-width: 100% !important;
+      }
+      .chat-header-actions, .header-actions {
+        position: static !important;
+        flex-shrink: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+      }
+      .chat-header button[title*="Settings"],
+      .chat-header button[onclick*="Settings"] {
+        display: none !important;
+      }
+    }
+  `;
+  document.head.appendChild(st);
+})();
