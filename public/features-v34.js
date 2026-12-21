@@ -686,3 +686,28 @@
   setTimeout(moveToolsToConvoSettings, 800);
   setInterval(moveToolsToConvoSettings, 2000);
 })();
+(function () {
+  function moveHeaderToolsToConvoSettings() {
+    const catchHeaderBtn = document.getElementById('aiCatchupHeaderBtn');
+    const pinHeaderBtn = document.getElementById('chatPinHeaderBtn');
+    if (catchHeaderBtn) catchHeaderBtn.style.display = 'none';
+    if (pinHeaderBtn) pinHeaderBtn.style.display = 'none';
+
+    const box = document.getElementById('convoToolsSettingsBox');
+    if (box && !document.getElementById('convoAiCatchupBtn')) {
+      const extraHtml = `
+        <button type="button" id="convoAiCatchupBtn" onclick="openAiCatchupModal()" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">📝</span><span>AI Chat Summary & Catch-Up</span>
+        </button>
+        <button type="button" id="convoPinLockBtn" onclick="toggleChatPinLock()" style="display:flex; align-items:center; gap:10px; background:var(--bg-input); color:var(--text-main); border:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:700; cursor:pointer; width:100%;">
+          <span style="font-size:18px;">🔒</span><span>Secret Chat 4-Digit PIN Lock</span>
+        </button>
+      `;
+      box.insertAdjacentHTML('beforeend', extraHtml);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => setTimeout(moveHeaderToolsToConvoSettings, 900));
+  setTimeout(moveHeaderToolsToConvoSettings, 1000);
+  setInterval(moveHeaderToolsToConvoSettings, 2000);
+})();
