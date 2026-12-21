@@ -363,7 +363,6 @@
   setTimeout(injectV42IntoConvoSettings, 1200);
   setInterval(injectV42IntoConvoSettings, 2200);
 })();
-})();
 (function () {
 
 (function () {
