@@ -43,7 +43,7 @@ module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normali
   });
 
   io.on('connection', (socket) => {
-    socket.on('watch-together-sync', async ({ room, videoId, action, currentTime, senderName }) => {
+    socket.on('watch-together-sync', async ({ room, videoId, action, currentTime, senderName, chatText }) => {
       if (!room) return;
       try {
         if (videoId) {
@@ -54,7 +54,7 @@ module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normali
           );
         }
       } catch (e) {}
-      io.emit('watch-together-broadcast', { room, videoId, action, currentTime, senderName });
+      io.emit('watch-together-broadcast', { room, videoId, action, currentTime, senderName, chatText });
     });
   });
 

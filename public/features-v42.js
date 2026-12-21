@@ -459,3 +459,343 @@
     };
   }
 })();
+(function () {
+  let wtVideoMode = 'none'; // 'yt' | 'html5' | 'iframe'
+  let wtCurrentUrl = '';
+  let wtElapsed = 0;
+  let wtPlaying = false;
+  let wtClock = null;
+
+  function parseUniversalVideo(rawUrl) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return null;
+    const ytMatch = clean.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    if (ytMatch || /^[a-zA-Z0-9_-]{11}$/.test(clean)) {
+      const vid = ytMatch ? ytMatch[1] : clean;
+      const ytHost = ['www', 'youtube', 'com'].join('.');
+      return {
+        mode: 'yt',
+        id: vid,
+        src: `https://${ytHost}/embed/${vid}?enablejsapi=1&autoplay=1&rel=0&playsinline=1`
+      };
+    }
+    if (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(clean) || clean.startsWith('blob:') || clean.startsWith('data:video')) {
+      return { mode: 'html5', id: clean, src: clean };
+    }
+    if (/^https?:\/\//i.test(clean)) {
+      return { mode: 'iframe', id: clean, src: clean };
+    }
+    return null;
+  }
+
+  function ensureTikTokWatchRoom() {
+    if (document.getElementById('tiktokWatchRoomOverlay')) return;
+
+    const st = document.createElement('style');
+    st.textContent = `
+      @keyframes floatHeartUp {
+        0% { transform: translateY(0) scale(0.8); opacity: 1; }
+        100% { transform: translateY(-220px) scale(1.45); opacity: 0; }
+      }
+      .wt-float-emoji {
+        position: absolute;
+        bottom: 18px;
+        right: 22px;
+        font-size: 28px;
+        pointer-events: none;
+        animation: floatHeartUp 1.8s ease-out forwards;
+        z-index: 20;
+      }
+      @media (min-width: 860px) {
+        #wtRoomSplitBody { flex-direction: row !important; }
+        #wtVideoPane { flex: 1.65 !important; height: 100% !important; }
+        #wtLiveChatPane { flex: 1 !important; height: 100% !important; border-top: none !important; border-left: 1px solid rgba(255,255,255,0.14) !important; }
+      }
+    `;
+    document.head.appendChild(st);
+
+    const ov = document.createElement('div');
+    ov.id = 'tiktokWatchRoomOverlay';
+    ov.style.cssText = 'display:none; position:fixed; inset:0; z-index:9600; background:#090d16; color:#fff; flex-direction:column;';
+    ov.innerHTML = `
+      <!-- Top Bar -->
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#0f172a; border-bottom:1px solid rgba(255,255,255,0.12); gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="background:#ef4444; color:#fff; font-size:11px; font-weight:800; padding:3px 8px; border-radius:6px;">LIVE WATCH ROOM</span>
+          <strong id="wtRoomTitleLabel" style="font-size:14px;">Watch Party</strong>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <button type="button" onclick="wtControlSeek(-10)" style="background:rgba(255,255,255,0.14); color:#fff; border:none; padding:6px 10px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">↺ -10s</button>
+          <button type="button" onclick="wtControlPlayPause('play')" style="background:#22c55e; color:#000; border:none; padding:6px 12px; border-radius:8px; font-size:12px; font-weight:800; cursor:pointer;">▶ Play</button>
+          <button type="button" onclick="wtControlPlayPause('pause')" style="background:#f59e0b; color:#000; border:none; padding:6px 12px; border-radius:8px; font-size:12px; font-weight:800; cursor:pointer;">⏸ Pause</button>
+          <button type="button" onclick="wtControlSeek(10)" style="background:rgba(255,255,255,0.14); color:#fff; border:none; padding:6px 10px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">+10s ↻</button>
+          <button type="button" onclick="closeTikTokWatchRoom()" style="background:#ef4444; color:#fff; border:none; padding:6px 12px; border-radius:8px; font-size:12px; font-weight:800; cursor:pointer;">✕ Leave Room</button>
+        </div>
+      </div>
+
+      <!-- URL & Local Video Loader Bar -->
+      <div style="display:flex; gap:6px; padding:8px 12px; background:#111827; border-bottom:1px solid rgba(255,255,255,0.1); align-items:center;">
+        <input type="text" id="wtUniversalUrlInput" placeholder="Paste YouTube link, .mp4 video URL, o kahit anong embed link..." style="flex:1; padding:8px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#fff; font-size:12.5px;">
+        <button type="button" onclick="loadUniversalWatchUrl()" style="background:#ef4444; color:#fff; border:none; padding:8px 14px; border-radius:10px; font-size:12.5px; font-weight:800; cursor:pointer;">▶ Load</button>
+        <label style="background:#2563eb; color:#fff; padding:8px 11px; border-radius:10px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">
+          📁 Local Video
+          <input type="file" id="wtLocalVideoInput" accept="video/*" style="display:none;" onchange="loadLocalWatchVideoFile(this)">
+        </label>
+      </div>
+
+      <!-- Split Body: Video Screen + TikTok Live Chat -->
+      <div id="wtRoomSplitBody" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
+        <!-- Video Screen -->
+        <div id="wtVideoPane" style="position:relative; width:100%; height:48%; min-height:230px; background:#000; display:flex; align-items:center; justify-content:center; overflow:hidden;">
+          <div id="wtPlayerContainer" style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:13px; text-align:center; padding:16px;">
+            Mag-paste ng YouTube link, .mp4 URL, o pumili ng Local Video sa itaas!
+          </div>
+          <div id="wtSyncBanner" style="position:absolute; top:10px; left:12px; background:rgba(0,0,0,0.62); padding:4px 10px; border-radius:12px; font-size:11px; color:#e2e8f0; pointer-events:none;">
+            🎬 Ready to watch together
+          </div>
+        </div>
+
+        <!-- TikTok Style Live Chat Bottom/Side Pane -->
+        <div id="wtLiveChatPane" style="flex:1; display:flex; flex-direction:column; background:linear-gradient(180deg, #0b1120 0%, #060913 100%); border-top:1px solid rgba(255,255,255,0.14); overflow:hidden;">
+          <div style="padding:7px 14px; font-size:11.5px; font-weight:800; color:#38bdf8; border-bottom:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between;">
+            <span>💬 LIVE ROOM CHAT</span>
+            <span style="opacity:0.75;">Real-time comments</span>
+          </div>
+          <div id="wtLiveChatFeed" style="flex:1; overflow-y:auto; padding:10px 14px; display:flex; flex-direction:column; gap:7px; font-size:13px;"></div>
+          <div style="display:flex; align-items:center; gap:6px; padding:9px 12px; background:#0f172a; border-top:1px solid rgba(255,255,255,0.1);">
+            <input type="text" id="wtLiveCommentInput" placeholder="Mag-comment sa live room..." onkeydown="if(event.key==='Enter'){event.preventDefault(); sendWtLiveComment();}" style="flex:1; padding:9px 13px; border-radius:20px; border:1px solid rgba(255,255,255,0.18); background:#1e293b; color:#fff; font-size:13px;">
+            <button type="button" onclick="sendWtLiveComment()" style="background:#0084ff; color:#fff; border:none; padding:9px 14px; border-radius:20px; font-size:12.5px; font-weight:800; cursor:pointer;">Send</button>
+            <button type="button" onclick="sendWtFloatingEmoji('❤️')" style="background:rgba(239,68,68,0.22); border:1px solid rgba(239,68,68,0.45); color:#fff; width:36px; height:36px; border-radius:50%; font-size:17px; cursor:pointer;">❤️</button>
+            <button type="button" onclick="sendWtFloatingEmoji('🔥')" style="background:rgba(245,158,11,0.22); border:1px solid rgba(245,158,11,0.45); color:#fff; width:36px; height:36px; border-radius:50%; font-size:17px; cursor:pointer;">🔥</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+  }
+
+  function startWtClock() {
+    clearInterval(wtClock);
+    wtClock = setInterval(() => {
+      if (wtPlaying) wtElapsed += 1;
+    }, 1000);
+  }
+
+  function sendYtCmd(func, args = []) {
+    const ifr = document.getElementById('wtYtFrame');
+    if (ifr && ifr.contentWindow) {
+      ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+    }
+  }
+
+  function mountUniversalPlayer(parsed, startSec = 0, autoPlay = true) {
+    ensureTikTokWatchRoom();
+    const container = document.getElementById('wtPlayerContainer');
+    if (!container || !parsed) return;
+
+    const isSame = wtVideoMode === parsed.mode && wtCurrentUrl === parsed.src;
+    wtVideoMode = parsed.mode;
+    wtCurrentUrl = parsed.src;
+
+    if (isSame) {
+      if (parsed.mode === 'yt') {
+        if (Math.abs(wtElapsed - startSec) > 2) {
+          wtElapsed = Math.floor(startSec);
+          sendYtCmd('seekTo', [wtElapsed, true]);
+        }
+        if (autoPlay) { wtPlaying = true; sendYtCmd('playVideo'); }
+        else { wtPlaying = false; sendYtCmd('pauseVideo'); }
+      } else if (parsed.mode === 'html5') {
+        const vidEl = document.getElementById('wtHtml5Video');
+        if (vidEl) {
+          if (Math.abs(vidEl.currentTime - startSec) > 2) vidEl.currentTime = startSec;
+          if (autoPlay) { wtPlaying = true; vidEl.play().catch(()=>{}); }
+          else { wtPlaying = false; vidEl.pause(); }
+        }
+      }
+      return;
+    }
+
+    wtElapsed = Math.floor(startSec || 0);
+    wtPlaying = Boolean(autoPlay);
+    startWtClock();
+
+    if (parsed.mode === 'yt') {
+      const originParam = encodeURIComponent(window.location.origin);
+      const fullSrc = `${parsed.src}&origin=${originParam}&start=${wtElapsed}`;
+      container.innerHTML = `<iframe id="wtYtFrame" width="100%" height="100%" src="${fullSrc}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen style="width:100%; height:100%; border:none;"></iframe>`;
+    } else if (parsed.mode === 'html5') {
+      container.innerHTML = `<video id="wtHtml5Video" src="${parsed.src}" controls ${autoPlay ? 'autoplay' : ''} playsinline style="width:100%; height:100%; max-height:100%; background:#000;"></video>`;
+      const vidEl = document.getElementById('wtHtml5Video');
+      if (vidEl && wtElapsed > 0) vidEl.currentTime = wtElapsed;
+    } else {
+      container.innerHTML = `<iframe id="wtGenericFrame" src="${parsed.src}" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="width:100%; height:100%; border:none;"></iframe>`;
+    }
+  }
+
+  function appendWtChatLine(senderName, text, isSystem = false) {
+    const feed = document.getElementById('wtLiveChatFeed');
+    if (!feed) return;
+    const line = document.createElement('div');
+    if (isSystem) {
+      line.style.cssText = 'font-size:11.5px; color:#94a3b8; background:rgba(255,255,255,0.06); padding:4px 10px; border-radius:10px; align-self:flex-start;';
+      line.textContent = text;
+    } else {
+      line.style.cssText = 'background:rgba(255,255,255,0.08); padding:6px 11px; border-radius:12px; align-self:flex-start; max-width:92%; word-break:break-word;';
+      line.innerHTML = `<strong style="color:#38bdf8; margin-right:6px;">${String(senderName).replace(/</g, '&lt;')}:</strong><span>${String(text).replace(/</g, '&lt;')}</span>`;
+    }
+    feed.appendChild(line);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function spawnFloatingEmoji(emoji) {
+    const pane = document.getElementById('wtVideoPane');
+    if (!pane) return;
+    const el = document.createElement('div');
+    el.className = 'wt-float-emoji';
+    el.style.right = (16 + Math.floor(Math.random() * 45)) + 'px';
+    el.textContent = emoji || '❤️';
+    pane.appendChild(el);
+    setTimeout(() => el.remove(), 1850);
+  }
+
+  window.openWatchTogetherModal = function () {
+    ensureTikTokWatchRoom();
+    const ov = document.getElementById('tiktokWatchRoomOverlay');
+    const title = document.getElementById('wtRoomTitleLabel');
+    if (title && activeChat) title.textContent = `Watch Party • ${activeChat.name}`;
+    ov.style.display = 'flex';
+    appendWtChatLine('', `👋 Pumasok ka sa Watch Party Room kasama si ${activeChat?.name || 'Room'}.`, true);
+  };
+
+  window.closeTikTokWatchRoom = function () {
+    wtPlaying = false;
+    sendYtCmd('pauseVideo');
+    const vidEl = document.getElementById('wtHtml5Video');
+    if (vidEl) vidEl.pause();
+    const ov = document.getElementById('tiktokWatchRoomOverlay');
+    if (ov) ov.style.display = 'none';
+  };
+
+  window.loadUniversalWatchUrl = function () {
+    const raw = document.getElementById('wtUniversalUrlInput')?.value || '';
+    const parsed = parseUniversalVideo(raw);
+    if (!parsed) {
+      alert('Maglagay ng valid YouTube URL, .mp4 video link, o embed link.');
+      return;
+    }
+    wtCurrentUrl = '';
+    mountUniversalPlayer(parsed, 0, true);
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: raw.trim(),
+      action: 'play',
+      currentTime: 0,
+      senderName: currentUser?.name || 'User'
+    });
+  };
+
+  window.loadLocalWatchVideoFile = function (input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const blobUrl = URL.createObjectURL(file);
+    wtCurrentUrl = '';
+    mountUniversalPlayer({ mode: 'html5', id: blobUrl, src: blobUrl }, 0, true);
+    appendWtChatLine('', `📁 Nag-load ka ng local video: ${file.name}`, true);
+  };
+
+  window.wtControlPlayPause = function (action) {
+    if (!wtCurrentUrl) return;
+    const isPlay = action === 'play';
+    const curSec = wtVideoMode === 'html5'
+      ? Math.floor(document.getElementById('wtHtml5Video')?.currentTime || wtElapsed)
+      : wtElapsed;
+    mountUniversalPlayer({ mode: wtVideoMode, id: wtCurrentUrl, src: wtCurrentUrl }, curSec, isPlay);
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: document.getElementById('wtUniversalUrlInput')?.value || wtCurrentUrl,
+      action,
+      currentTime: curSec,
+      senderName: currentUser?.name || 'User'
+    });
+  };
+
+  window.wtControlSeek = function (delta) {
+    if (!wtCurrentUrl) return;
+    const baseSec = wtVideoMode === 'html5'
+      ? Math.floor(document.getElementById('wtHtml5Video')?.currentTime || wtElapsed)
+      : wtElapsed;
+    const nextSec = Math.max(0, baseSec + delta);
+    wtElapsed = nextSec;
+    if (wtVideoMode === 'yt') {
+      sendYtCmd('seekTo', [nextSec, true]);
+      sendYtCmd('playVideo');
+    } else if (wtVideoMode === 'html5') {
+      const v = document.getElementById('wtHtml5Video');
+      if (v) { v.currentTime = nextSec; v.play().catch(()=>{}); }
+    }
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: document.getElementById('wtUniversalUrlInput')?.value || wtCurrentUrl,
+      action: 'play',
+      currentTime: nextSec,
+      senderName: currentUser?.name || 'User'
+    });
+  };
+
+  window.sendWtLiveComment = function () {
+    const inp = document.getElementById('wtLiveCommentInput');
+    const text = (inp?.value || '').trim();
+    if (!text || !activeChat) return;
+    inp.value = '';
+    const myName = currentUser?.name || 'User';
+    appendWtChatLine(myName, text, false);
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: '',
+      action: 'chat',
+      currentTime: 0,
+      senderName: myName,
+      chatText: text
+    });
+  };
+
+  window.sendWtFloatingEmoji = function (emoji) {
+    if (!activeChat) return;
+    spawnFloatingEmoji(emoji);
+    socket.emit('watch-together-sync', {
+      room: getRoomId(activeChat.id),
+      videoId: '',
+      action: 'emoji',
+      currentTime: 0,
+      senderName: currentUser?.name || 'User',
+      chatText: emoji
+    });
+  };
+
+  socket.off('watch-together-broadcast');
+  socket.on('watch-together-broadcast', ({ room, videoId, action, currentTime, senderName, chatText }) => {
+    if (!activeChat || room !== getRoomId(activeChat.id)) return;
+    const isMe = String(senderName) === String(currentUser?.name);
+
+    if (action === 'chat' && chatText) {
+      if (!isMe) appendWtChatLine(senderName || 'Friend', chatText, false);
+      return;
+    }
+    if (action === 'emoji' && chatText) {
+      if (!isMe) spawnFloatingEmoji(chatText);
+      return;
+    }
+
+    ensureTikTokWatchRoom();
+    document.getElementById('tiktokWatchRoomOverlay').style.display = 'flex';
+    if (videoId) {
+      const parsed = parseUniversalVideo(videoId);
+      if (parsed) mountUniversalPlayer(parsed, Number(currentTime || 0), action !== 'pause');
+    }
+    const banner = document.getElementById('wtSyncBanner');
+    if (banner) {
+      banner.textContent = `🎬 ${senderName || 'Friend'} ${action === 'pause' ? 'paused' : 'playing'}`;
+    }
+  });
+})();
