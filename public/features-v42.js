@@ -1059,3 +1059,65 @@
     }
   }, 600);
 })();
+(function () {
+  function setupMobileInfoDrawer() {
+    const isMobile = window.innerWidth <= 920;
+    const infoPanel = document.querySelector('.info-panel');
+    const searchBtn = document.querySelector('button[onclick="openSearchGalleryModal()"]');
+    if (!infoPanel || !searchBtn) return;
+
+    let toggleBtn = document.getElementById('mobileInfoDrawerBtn');
+    if (!toggleBtn) {
+      toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.id = 'mobileInfoDrawerBtn';
+      toggleBtn.className = 'call-icon-btn';
+      toggleBtn.title = 'Conversation Tools & Info';
+      toggleBtn.style.cssText = 'font-size:17px; font-weight:800;';
+      toggleBtn.textContent = 'ℹ️';
+      toggleBtn.onclick = () => {
+        const isOpen = infoPanel.classList.contains('mobile-open');
+        if (isOpen) {
+          infoPanel.classList.remove('mobile-open');
+          infoPanel.style.display = 'none';
+        } else {
+          infoPanel.classList.add('mobile-open');
+          infoPanel.style.cssText = 'display:flex !important; position:fixed; inset:0; z-index:9450; width:100vw; max-width:100vw; height:100vh; overflow-y:auto; background:var(--bg-panel); padding:18px 16px 40px; flex-direction:column;';
+        }
+      };
+      searchBtn.parentElement.appendChild(toggleBtn);
+    }
+
+    if (!document.getElementById('mobileCloseInfoBtn')) {
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.id = 'mobileCloseInfoBtn';
+      closeBtn.textContent = '✕ Close Tools';
+      closeBtn.style.cssText = 'display:none; align-self:flex-end; background:#ef4444; color:#fff; border:none; padding:7px 14px; border-radius:10px; font-size:12.5px; font-weight:800; cursor:pointer; margin-bottom:10px;';
+      closeBtn.onclick = () => {
+        infoPanel.classList.remove('mobile-open');
+        infoPanel.style.display = 'none';
+      };
+      infoPanel.insertBefore(closeBtn, infoPanel.firstChild);
+    }
+
+    const closeBtn = document.getElementById('mobileCloseInfoBtn');
+    if (isMobile) {
+      toggleBtn.style.display = 'inline-flex';
+      if (closeBtn) closeBtn.style.display = 'inline-block';
+      if (!infoPanel.classList.contains('mobile-open')) {
+        infoPanel.style.display = 'none';
+      }
+    } else {
+      toggleBtn.style.display = 'none';
+      if (closeBtn) closeBtn.style.display = 'none';
+      infoPanel.classList.remove('mobile-open');
+      infoPanel.style.cssText = '';
+    }
+  }
+
+  window.addEventListener('resize', setupMobileInfoDrawer);
+  window.addEventListener('DOMContentLoaded', () => setTimeout(setupMobileInfoDrawer, 700));
+  setTimeout(setupMobileInfoDrawer, 900);
+  setInterval(setupMobileInfoDrawer, 2000);
+})();
