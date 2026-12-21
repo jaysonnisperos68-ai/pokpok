@@ -1121,3 +1121,143 @@
   setTimeout(setupMobileInfoDrawer, 900);
   setInterval(setupMobileInfoDrawer, 2000);
 })();
+(function () {
+  function applyPhoneWatchPartyLayout() {
+    const oldSt = document.getElementById('wtMobileResponsiveCss');
+    if (oldSt) oldSt.remove();
+
+    const st = document.createElement('style');
+    st.id = 'wtMobileResponsiveCss';
+    st.textContent = `
+      @media (max-width: 859px) {
+        #tiktokWatchRoomOverlay {
+          display: flex;
+          flex-direction: column !important;
+          overflow: hidden !important;
+        }
+        /* 1. Compact Top Title + Leave Row */
+        #tiktokWatchRoomOverlay > div:nth-child(1) {
+          order: 1 !important;
+          padding: 6px 10px !important;
+          display: flex !important;
+          justify-content: space-between !important;
+          align-items: center !important;
+        }
+        /* Move playback buttons out of top bar into bottom-of-video strip */
+        #tiktokWatchRoomOverlay > div:nth-child(1) > div:nth-child(2) {
+          display: flex !important;
+          gap: 4px !important;
+        }
+        #tiktokWatchRoomOverlay > div:nth-child(1) > div:nth-child(2) button:not(:last-child) {
+          display: none !important;
+        }
+        /* 2. Compact URL Bar right above video */
+        #tiktokWatchRoomOverlay > div:nth-child(2) {
+          order: 2 !important;
+          padding: 5px 10px !important;
+          display: flex !important;
+          gap: 5px !important;
+          align-items: center !important;
+        }
+        #wtUniversalUrlInput {
+          flex: 1 !important;
+          padding: 6px 10px !important;
+          font-size: 12px !important;
+        }
+        #tiktokWatchRoomOverlay > div:nth-child(2) > button,
+        #tiktokWatchRoomOverlay > div:nth-child(2) > label {
+          padding: 6px 9px !important;
+          font-size: 11px !important;
+          white-space: nowrap !important;
+        }
+        #wtPopoutChatBtn {
+          display: none !important;
+        }
+        /* 3. Split Body: Landscape Video -> Landscape Controls Bar -> Landscape Live Chat */
+        #wtRoomSplitBody {
+          order: 3 !important;
+          flex: 1 !important;
+          display: flex !important;
+          flex-direction: column !important;
+          overflow: hidden !important;
+        }
+        #wtVideoPane {
+          order: 1 !important;
+          width: 100% !important;
+          height: auto !important;
+          aspect-ratio: 16 / 9 !important;
+          min-height: 195px !important;
+          max-height: 40vh !important;
+          flex-shrink: 0 !important;
+        }
+        #wtPhoneControlStrip {
+          order: 2 !important;
+          display: grid !important;
+          grid-template-columns: repeat(4, 1fr) !important;
+          gap: 5px !important;
+          padding: 6px 10px !important;
+          background: #0f172a !important;
+          border-top: 1px solid rgba(255,255,255,0.12) !important;
+          border-bottom: 1px solid rgba(255,255,255,0.12) !important;
+          flex-shrink: 0 !important;
+        }
+        #wtPhoneControlStrip button {
+          padding: 7px 4px !important;
+          border-radius: 8px !important;
+          border: none !important;
+          font-size: 11.5px !important;
+          font-weight: 800 !important;
+          cursor: pointer !important;
+          text-align: center !important;
+        }
+        /* 4. Landscape Live Chat at Bottom */
+        #wtLiveChatPane {
+          order: 3 !important;
+          flex: 1 1 auto !important;
+          min-height: 0 !important;
+          display: flex !important;
+          flex-direction: column !important;
+        }
+        #wtLiveChatPane > div:first-child {
+          padding: 4px 10px !important;
+          font-size: 10.5px !important;
+        }
+        #wtLiveChatFeed {
+          flex: 1 !important;
+          padding: 6px 10px !important;
+          gap: 4px !important;
+          font-size: 12px !important;
+        }
+        #wtLiveChatPane > div:last-child {
+          padding: 6px 8px !important;
+          gap: 5px !important;
+        }
+        #wtLiveCommentInput {
+          padding: 7px 11px !important;
+          font-size: 12px !important;
+        }
+      }
+      @media (min-width: 860px) {
+        #wtPhoneControlStrip {
+          display: none !important;
+        }
+      }
+    `;
+    document.head.appendChild(st);
+
+    const splitBody = document.getElementById('wtRoomSplitBody');
+    if (splitBody && !document.getElementById('wtPhoneControlStrip')) {
+      const strip = document.createElement('div');
+      strip.id = 'wtPhoneControlStrip';
+      strip.innerHTML = `
+        <button type="button" onclick="wtControlSeek(-10)" style="background:rgba(255,255,255,0.15); color:#fff;">↺ -10s</button>
+        <button type="button" onclick="wtControlPlayPause('play')" style="background:#22c55e; color:#000;">▶ Play</button>
+        <button type="button" onclick="wtControlPlayPause('pause')" style="background:#f59e0b; color:#000;">⏸ Pause</button>
+        <button type="button" onclick="wtControlSeek(10)" style="background:rgba(255,255,255,0.15); color:#fff;">+10s ↻</button>
+      `;
+      splitBody.appendChild(strip);
+    }
+  }
+
+  setInterval(applyPhoneWatchPartyLayout, 1200);
+})();
