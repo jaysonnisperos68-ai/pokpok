@@ -181,3 +181,8 @@
 
   setInterval(injectNudgeToolButton, 500);
 })();
+(function () {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+})();
