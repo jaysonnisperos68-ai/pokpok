@@ -198,4 +198,6 @@ module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normali
       }
     });
   });
+
+  io.on('connection', (socket) => { socket.on('user-note-updated', (data) => { if (data) io.emit('user-note-broadcast', data); }); });
 };
