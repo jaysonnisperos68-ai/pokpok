@@ -967,3 +967,95 @@
 
   setInterval(injectScreenShareButton, 1800);
 })();
+(function () {
+  let pipWindowRef = null;
+
+  function injectPopoutChatButton() {
+    const shareBtn = document.getElementById('wtShareScreenBtn');
+    if (shareBtn && !document.getElementById('wtPopoutChatBtn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'wtPopoutChatBtn';
+      btn.onclick = openFloatingLiveChatWindow;
+      btn.style.cssText = 'background:#38bdf8; color:#0f172a; border:none; padding:8px 12px; border-radius:10px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;';
+      btn.textContent = '📌 Pop-out Live Chat';
+      shareBtn.parentElement.appendChild(btn);
+    }
+  }
+
+  function renderHtmlIntoPip(win) {
+    if (!win || win.closed) return;
+    const doc = win.document;
+    doc.title = '💬 Watch Party Live Chat';
+    doc.body.style.cssText = 'margin:0; padding:0; background:#090d16; color:#fff; font-family:system-ui,-apple-system,sans-serif; display:flex; flex-direction:column; height:100vh; overflow:hidden;';
+    doc.body.innerHTML = `
+      <div style="padding:8px 12px; background:#0f172a; border-bottom:1px solid rgba(255,255,255,0.12); display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:12px; font-weight:800; color:#38bdf8;">💬 LIVE ROOM CHAT</span>
+        <span style="font-size:10.5px; color:#94a3b8;">Always on top</span>
+      </div>
+      <div id="pipChatFeed" style="flex:1; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:6px; font-size:12.5px;"></div>
+      <div style="display:flex; gap:5px; padding:8px; background:#0f172a; border-top:1px solid rgba(255,255,255,0.1);">
+        <input id="pipChatInput" type="text" placeholder="Reply habang nanonood..." style="flex:1; padding:7px 10px; border-radius:16px; border:1px solid rgba(255,255,255,0.2); background:#1e293b; color:#fff; font-size:12px; outline:none;">
+        <button id="pipSendBtn" type="button" style="background:#0084ff; color:#fff; border:none; padding:7px 12px; border-radius:16px; font-size:12px; font-weight:800; cursor:pointer;">Send</button>
+      </div>
+    `;
+
+    const mainFeed = document.getElementById('wtLiveChatFeed');
+    const pipFeed = doc.getElementById('pipChatFeed');
+    if (mainFeed && pipFeed) {
+      pipFeed.innerHTML = mainFeed.innerHTML;
+      pipFeed.scrollTop = pipFeed.scrollHeight;
+    }
+
+    const sendFromPip = () => {
+      const inp = doc.getElementById('pipChatInput');
+      const val = (inp?.value || '').trim();
+      if (!val) return;
+      inp.value = '';
+      const mainInp = document.getElementById('wtLiveCommentInput');
+      if (mainInp) {
+        mainInp.value = val;
+        if (typeof window.sendWtLiveComment === 'function') window.sendWtLiveComment();
+      }
+    };
+
+    doc.getElementById('pipSendBtn').onclick = sendFromPip;
+    doc.getElementById('pipChatInput').onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); sendFromPip(); }
+    };
+  }
+
+  window.openFloatingLiveChatWindow = async function () {
+    try {
+      if (pipWindowRef && !pipWindowRef.closed) {
+        pipWindowRef.focus();
+        return;
+      }
+      if ('documentPictureInPicture' in window) {
+        pipWindowRef = await window.documentPictureInPicture.requestWindow({ width: 340, height: 440 });
+        renderHtmlIntoPip(pipWindowRef);
+        return;
+      }
+      pipWindowRef = window.open('', 'WatchPartyLiveChatPopout', 'width=340,height=440,left=30,top=80,resizable=yes,scrollbars=yes');
+      if (pipWindowRef) {
+        renderHtmlIntoPip(pipWindowRef);
+      } else {
+        alert('I-allow ang pop-ups sa browser para lumabas ang floating Live Chat window.');
+      }
+    } catch (err) {
+      alert('Hindi mabuksan ang floating chat: ' + err.message);
+    }
+  };
+
+  setInterval(() => {
+    injectPopoutChatButton();
+    if (pipWindowRef && !pipWindowRef.closed) {
+      const mainFeed = document.getElementById('wtLiveChatFeed');
+      const pipFeed = pipWindowRef.document.getElementById('pipChatFeed');
+      if (mainFeed && pipFeed && pipFeed.innerHTML !== mainFeed.innerHTML) {
+        pipFeed.innerHTML = mainFeed.innerHTML;
+        pipFeed.scrollTop = pipFeed.scrollHeight;
+      }
+    }
+  }, 600);
+})();
