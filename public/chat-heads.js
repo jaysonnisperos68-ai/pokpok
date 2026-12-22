@@ -669,3 +669,79 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
     document.querySelectorAll('#pokpokChatHeadDock, #pokpokFloatingChatHeads, .pokpok-chat-head-bubble').forEach((el) => el.remove());
   }, 300);
 })();
+
+// v133: Master Native Android ChatHeadPlugin Bridge (System Overlay + WakeLock Lockscreen Sound & Notification)
+(function () {
+  function getNativePlug() {
+    return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
+  }
+
+  function triggerAndroidChatHead(senderId, senderName, messageText) {
+    const plug = getNativePlug();
+    if (!plug) return;
+    plug.showChatHead({
+      senderId: String(senderId || ''),
+      senderName: String(senderName || 'User'),
+      messageText: String(messageText || 'Sent you a message'),
+      action: 'SHOW_BUBBLE'
+    }).catch(() => {});
+  }
+
+  // Request 'Appear on top' permission once on first tap & pre-warm hidden service
+  document.addEventListener('pointerdown', () => {
+    const plug = getNativePlug();
+    if (plug && !window._pkOverlayPermV133) {
+      window._pkOverlayPermV133 = true;
+      plug.checkAndRequestPermission().then((res) => {
+        if (res && res.granted) {
+          plug.showChatHead({ senderId: '', senderName: 'Pokpok', action: 'HIDE_BUBBLE' }).catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  }, { passive: true });
+
+  // Hide floating bubble when user opens Pokpok app, pre-warm service
+  document.addEventListener('visibilitychange', () => {
+    const plug = getNativePlug();
+    if (!plug) return;
+    if (!document.hidden) {
+      plug.hideChatHead().catch(() => {});
+    }
+  });
+
+  // Override spawnOrUpdateChatHead so ONLY native Android ChatHead fires (no HTML bubble)
+  window.spawnOrUpdateChatHead = function (opts) {
+    if (opts && opts.incrementUnread) {
+      triggerAndroidChatHead(opts.id, opts.name, opts.preview);
+    }
+  };
+
+  // Bind directly to socket events so background/lockscreen messages always trigger native Android ChatHead + sound + notif
+  let lastNativeMsgKey = '';
+  setInterval(() => {
+    if (typeof socket !== 'undefined' && socket && !socket._v133NativeMasterBound) {
+      socket._v133NativeMasterBound = true;
+      const onIncoming = (data) => {
+        if (!data || typeof currentUser === 'undefined' || !currentUser) return;
+        const myId = String(currentUser._id || '');
+        const sId = String(data.senderId || '');
+        const rId = String(data.receiverId || '');
+        if (!sId || sId === myId || rId !== myId) return;
+
+        const key = String(data.msgId || data._id || (sId + ':' + (data.text || '') + ':' + Math.floor(Date.now() / 2500)));
+        if (key === lastNativeMsgKey) return;
+        lastNativeMsgKey = key;
+
+        const isActivelyViewingSender = (!document.hidden && document.hasFocus && document.hasFocus() &&
+          typeof activeChat !== 'undefined' && activeChat && String(activeChat.id) === sId);
+
+        if (!isActivelyViewingSender) {
+          const preview = data.text || (data.image ? '📷 Sent a photo' : 'Sent you a message');
+          triggerAndroidChatHead(sId, data.senderName || 'User', preview);
+        }
+      };
+      socket.on('incoming-chat-push', onIncoming);
+      socket.on('new-message', onIncoming);
+    }
+  }, 250);
+})();
