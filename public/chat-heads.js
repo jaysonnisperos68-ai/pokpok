@@ -1,5 +1,44 @@
-// v134: Pure Native Android System Overlay Chat Head Bridge with Circular Profile Picture (No HTML Bubble)
+// v135: Complete Unified Alert Engine (Web Push + Native Android Circular Avatar ChatHead + WakeLock Sound)
 (function () {
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+    return outputArray;
+  }
+
+  async function registerWebPushForUser(uid) {
+    if (!uid || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (window._pkPushRegisteredFor === uid) return;
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js?v=135');
+      await navigator.serviceWorker.ready;
+      const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (perm !== 'granted') return;
+      const keyRes = await fetch('/api/push/vapid-public-key');
+      const keyData = await keyRes.json();
+      if (!keyData || !keyData.publicKey) return;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+        });
+      }
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: String(uid), subscription: sub })
+      });
+      window._pkPushRegisteredFor = uid;
+    } catch (e) {}
+  }
+
+  // Keep Render warm every 4 mins
+  setInterval(() => { fetch('/api/push/vapid-public-key?warm=1').catch(() => {}); }, 240000);
+
   function getNativePlug() {
     return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
   }
@@ -59,9 +98,12 @@
   };
 
   document.addEventListener('pointerdown', () => {
+    if (typeof currentUser !== 'undefined' && currentUser && currentUser._id) {
+      registerWebPushForUser(String(currentUser._id));
+    }
     const plug = getNativePlug();
-    if (plug && !window._pkOverlayPermV134) {
-      window._pkOverlayPermV134 = true;
+    if (plug && !window._pkOverlayPermV135) {
+      window._pkOverlayPermV135 = true;
       plug.checkAndRequestPermission().then((res) => {
         if (res && res.granted) {
           plug.showChatHead({ senderId: '', senderName: 'Pokpok', action: 'HIDE_BUBBLE' }).catch(() => {});
@@ -78,15 +120,18 @@
     }
   });
 
-  // Remove any legacy HTML chat head dock if cached
+  // Remove any legacy HTML chat head dock
   setInterval(() => {
     document.querySelectorAll('#pokpokChatHeadDock, #pokpokFloatingChatHeads, .pokpok-chat-head-bubble').forEach((el) => el.remove());
   }, 400);
 
   let lastNativeMsgKey = '';
   setInterval(() => {
-    if (typeof socket !== 'undefined' && socket && !socket._v134NativeMasterBound) {
-      socket._v134NativeMasterBound = true;
+    if (typeof currentUser !== 'undefined' && currentUser && currentUser._id) {
+      registerWebPushForUser(String(currentUser._id));
+    }
+    if (typeof socket !== 'undefined' && socket && !socket._v135MasterBound) {
+      socket._v135MasterBound = true;
       const onIncoming = (data) => {
         if (!data || typeof currentUser === 'undefined' || !currentUser) return;
         const myId = String(currentUser._id || '');
@@ -109,5 +154,5 @@
       socket.on('incoming-chat-push', onIncoming);
       socket.on('new-message', onIncoming);
     }
-  }, 250);
+  }, 300);
 })();
