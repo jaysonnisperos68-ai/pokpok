@@ -1,3 +1,4 @@
+const compression = require('compression');
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -13,6 +14,7 @@ const io = new Server(server, {
   maxHttpBufferSize: 1e7
 });
 
+app.use(compression());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
