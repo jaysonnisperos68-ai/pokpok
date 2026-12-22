@@ -568,3 +568,35 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
     }).catch(() => {});
   }
 })();
+
+// v127: Native Android System Overlay Chat Head Bridge (Capacitor ChatHeadPlugin)
+(function () {
+  function getNativeChatHead() {
+    return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
+  }
+
+  document.addEventListener('pointerdown', () => {
+    const plug = getNativeChatHead();
+    if (plug && !window._pkOverlayPermChecked) {
+      window._pkOverlayPermChecked = true;
+      plug.checkAndRequestPermission().catch(() => {});
+    }
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    const plug = getNativeChatHead();
+    if (!plug) return;
+    if (!document.hidden) {
+      plug.hideChatHead().catch(() => {});
+    }
+  });
+
+  const origSpawn = window.spawnOrUpdateChatHead;
+  window.spawnOrUpdateChatHead = function (opts) {
+    if (typeof origSpawn === 'function') origSpawn(opts);
+    const plug = getNativeChatHead();
+    if (plug && opts && opts.incrementUnread) {
+      plug.showChatHead({ senderId: String(opts.id || ''), senderName: String(opts.name || 'User') }).catch(() => {});
+    }
+  };
+})();
