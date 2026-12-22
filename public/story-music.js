@@ -351,3 +351,38 @@ window.show3DLuxuryStoryEmoji = function (emoji) {
   }
 };
 (function(){const _oa=window.alert;window.alert=function(m){if(typeof m==='string'&&m.includes('reaction to')&&m.includes('story!'))return;return _oa.apply(this,arguments);};})();
+
+// v97: 0ms Instant 3D Luxury Emoji Burst on Tap + Auto-Stop Music on Screen Off / Hidden Story
+(function () {
+  document.addEventListener('pointerdown', (e) => {
+    const reactBtn = e.target.closest('#viewStoryOverlay button[onclick*="reactToActiveStory"]');
+    if (reactBtn) {
+      const em = (reactBtn.textContent || '').trim();
+      if (em && typeof window.show3DLuxuryStoryEmoji === 'function') {
+        window.show3DLuxuryStoryEmoji(em);
+      }
+    }
+  }, true);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && typeof window.stopStoryMusic === 'function') {
+      window.stopStoryMusic();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (typeof window.stopStoryMusic === 'function') window.stopStoryMusic();
+  });
+  window.addEventListener('blur', () => {
+    if (typeof window.stopStoryMusic === 'function') window.stopStoryMusic();
+  });
+
+  setInterval(() => {
+    const vOv = document.getElementById('viewStoryOverlay');
+    const cOv = document.getElementById('createStoryOverlay');
+    const vOpen = vOv && vOv.style.display !== 'none' && getComputedStyle(vOv).display !== 'none';
+    const cOpen = cOv && cOv.style.display !== 'none' && getComputedStyle(cOv).display !== 'none';
+    if (!vOpen && !cOpen && typeof window.stopStoryMusic === 'function') {
+      window.stopStoryMusic();
+    }
+  }, 250);
+})();

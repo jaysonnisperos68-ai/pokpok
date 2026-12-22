@@ -390,7 +390,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: String(currentUser._id), userName: currentUser.name, emoji })
     });
-    if(typeof window.show3DLuxuryStoryEmoji==='function') window.show3DLuxuryStoryEmoji(emoji);
+    // triggered at 0ms on tap
   };
 
   socket.on('stories-updated', () => loadStoriesStrip());
