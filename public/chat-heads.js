@@ -600,3 +600,39 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
     }
   };
 })();
+
+// v128: Direct native ChatHeadPlugin trigger on incoming socket message + Test button helper
+(function () {
+  window.testNativeChatHeadOverlay = async function () {
+    const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
+    if (!plug) {
+      alert('ℹ️ Buksan ito sa installed Android APK para sa system-wide floating Chat Head.');
+      return;
+    }
+    const res = await plug.checkAndRequestPermission();
+    if (!res || !res.granted) {
+      alert('⚠️ I-ON muna ang "Appear on top" para sa Pokpok Messenger, tapos pindutin ulit ito!');
+      return;
+    }
+    await plug.showChatHead({ senderId: 'test', senderName: 'Devine' });
+  };
+
+  setInterval(() => {
+    if (typeof socket !== 'undefined' && socket && !socket._v128NativeHeadBound) {
+      socket._v128NativeHeadBound = true;
+      const fireNative = (data) => {
+        if (!data || typeof currentUser === 'undefined' || !currentUser) return;
+        const myId = String(currentUser._id || '');
+        const sId = String(data.senderId || '');
+        const rId = String(data.receiverId || '');
+        if (!sId || sId === myId || rId !== myId) return;
+        const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
+        if (plug) {
+          plug.showChatHead({ senderId: sId, senderName: String(data.senderName || 'User') }).catch(() => {});
+        }
+      };
+      socket.on('incoming-chat-push', fireNative);
+      socket.on('new-message', fireNative);
+    }
+  }, 300);
+})();
