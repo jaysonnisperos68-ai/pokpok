@@ -146,3 +146,134 @@
   obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
   document.querySelectorAll('input').forEach(stripAutofillFromPin);
 })();
+
+// v126: Built-in sleek PIN Numpad (suppresses Samsung Keyboard & its 🔑 💳 📍 autofill bar 100%)
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+    .pk-numpad-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+      width: 100%;
+    }
+    .pk-numpad-key {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 12px 0;
+      font-size: 19px;
+      font-weight: 800;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    .pk-numpad-key:active {
+      transform: scale(0.94);
+      background: rgba(0, 132, 255, 0.45);
+    }
+    .pk-numpad-key.pk-key-del {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      font-size: 17px;
+    }
+    .pk-numpad-key.pk-key-go {
+      background: #0084ff;
+      color: #fff;
+      font-size: 16px;
+      border-color: #38bdf8;
+    }
+  `;
+  document.head.appendChild(st);
+
+  function attachCustomNumpad(inp) {
+    if (!inp || inp.dataset.pkCustomPadAttached) return;
+    const box = inp.closest('div[id*="pin" i], div[class*="pin" i], .login-overlay');
+    if (!box) return;
+    const boxText = (box.textContent || '');
+    if (!boxText.includes('PIN') && !boxText.includes('Locked:')) return;
+
+    inp.dataset.pkCustomPadAttached = '1';
+    inp.setAttribute('inputmode', 'none');
+    inp.setAttribute('readonly', 'readonly');
+    inp.style.caretColor = 'transparent';
+    inp.style.textAlign = 'center';
+    inp.style.letterSpacing = '8px';
+    inp.style.fontSize = '22px';
+
+    // Blur native keyboard immediately if ever focused on mobile
+    inp.addEventListener('focus', () => {
+      if (window.innerWidth <= 820) {
+        try { inp.blur(); } catch (e) {}
+      }
+    });
+
+    const maxLen = parseInt(inp.getAttribute('maxlength') || '4', 10) || 4;
+    const triggerUnlock = () => {
+      const unlockBtn = Array.from(box.querySelectorAll('button')).find((b) =>
+        !b.classList.contains('pk-numpad-key') &&
+        /unlock|save|confirm|open|ok/i.test((b.textContent || '').trim())
+      );
+      if (unlockBtn) unlockBtn.click();
+    };
+
+    const pad = document.createElement('div');
+    pad.className = 'pk-numpad-grid';
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'Go'];
+    keys.forEach((k) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pk-numpad-key' + (k === '⌫' ? ' pk-key-del' : '') + (k === 'Go' ? ' pk-key-go' : '');
+      btn.textContent = k;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = String(inp.value || '');
+        if (k === '⌫') {
+          inp.value = cur.slice(0, -1);
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        } else if (k === 'Go') {
+          triggerUnlock();
+        } else if (cur.length < maxLen) {
+          inp.value = cur + k;
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
+      pad.appendChild(btn);
+    });
+
+    inp.insertAdjacentElement('afterend', pad);
+  }
+
+  // Also keep physical keyboard digits + Enter working on laptop
+  document.addEventListener('keydown', (e) => {
+    const activeInp = Array.from(document.querySelectorAll('input[data-pk-custom-pad-attached="1"]')).find((el) => el.offsetParent !== null);
+    if (!activeInp) return;
+    const maxLen = parseInt(activeInp.getAttribute('maxlength') || '4', 10) || 4;
+    const cur = String(activeInp.value || '');
+    if (/^[0-9]$/.test(e.key) && cur.length < maxLen) {
+      e.preventDefault();
+      activeInp.value = cur + e.key;
+      activeInp.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      activeInp.value = cur.slice(0, -1);
+      activeInp.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const box = activeInp.closest('div[id*="pin" i], div[class*="pin" i], .login-overlay');
+      const unlockBtn = box && Array.from(box.querySelectorAll('button')).find((b) =>
+        !b.classList.contains('pk-numpad-key') &&
+        /unlock|save|confirm|open|ok/i.test((b.textContent || '').trim())
+      );
+      if (unlockBtn) unlockBtn.click();
+    }
+  });
+
+  setInterval(() => {
+    document.querySelectorAll('input').forEach(attachCustomNumpad);
+  }, 150);
+})();
