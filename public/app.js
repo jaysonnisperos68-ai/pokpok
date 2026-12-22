@@ -1430,6 +1430,7 @@ socket.on('chat-relation-updated', (updated) => {
 
 async function openChat(id, name, avatar, color, statusText) {
   activeChat = { id: String(id), name, avatar, color };
+  const _msgBox = document.getElementById('messagesArea'); if (_msgBox) _msgBox.innerHTML = '';
   Object.keys(messageDataStore).forEach((k) => delete messageDataStore[k]);
   cancelReplyQuote();
   hideSmartReplies();
@@ -1491,6 +1492,7 @@ async function openChat(id, name, avatar, color, statusText) {
   const room = getRoomId(id);
   const res = await fetch(`/api/messages/${room}`);
   const messages = await res.json();
+  if (String(activeChat.id) !== String(id)) return;
   renderMessages(messages);
   if (isGroup || currentRoomRelation.status === 'accepted') {
     socket.emit('mark-seen', { room, userId: currentUser._id });
