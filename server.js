@@ -1261,7 +1261,7 @@ app.get('/api/messages/:room', async (req, res) => {
         `private_${id2}_${id1}`
       ];
 
-      if (e1 && e2) {
+      if (e1 && e2 && e1.includes('@') && e2.includes('@')) {
         roomCandidates.push(`${e1}__${e2}`, `${e2}__${e1}`, `${e1}_${e2}`, `${e2}_${e1}`);
       }
 
@@ -1271,7 +1271,7 @@ app.get('/api/messages/:room', async (req, res) => {
         { senderId: id2, receiverId: id1 }
       ];
 
-      if (e1 && e2) {
+      if (e1 && e2 && e1.includes('@') && e2.includes('@')) {
         orConditions.push(
           { fromEmail: e1, toEmail: e2 },
           { fromEmail: e2, toEmail: e1 }
