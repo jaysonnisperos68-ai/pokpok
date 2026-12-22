@@ -7,6 +7,8 @@ module.exports = function mountFeaturesV34({ app, io, mongoose, Message, callGem
     text: { type: String, default: '' },
     image: { type: String, default: '' },
     bgGradient: { type: String, default: 'linear-gradient(135deg, #0084ff, #8e24aa)' },
+    musicTitle: { type: String, default: '' },
+    musicData: { type: String, default: '' },
     viewers: [{ userId: String, userName: String }],
     reactions: [{ userId: String, userName: String, emoji: String }],
     expiresAt: { type: Date, required: true, index: true }
@@ -73,7 +75,7 @@ ${transcript}`;
 
   app.post('/api/stories', async (req, res) => {
     try {
-      const { userId, userName, userAvatar, userColor, text, image, bgGradient } = req.body;
+      const { userId, userName, userAvatar, userColor, text, image, bgGradient, musicTitle, musicData } = req.body;
       if (!userId || (!text && !image)) return res.status(400).json({ error: 'Missing story content' });
 
       const created = await Story.create({
@@ -84,6 +86,8 @@ ${transcript}`;
         text: text ? String(text).trim() : '',
         image: image ? String(image) : '',
         bgGradient: bgGradient || 'linear-gradient(135deg, #0084ff, #8e24aa)',
+        musicTitle: musicTitle ? String(musicTitle).trim() : '',
+        musicData: musicData ? String(musicData) : '',
         viewers: [],
         reactions: [],
         expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
