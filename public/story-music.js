@@ -403,3 +403,44 @@ window.show3DLuxuryStoryEmoji = function (emoji) {
     }
   }, true);
 })();
+
+// v99: 0ms Instant Audio on Story Open + Real-Time Incoming 3D Emoji Burst from Other Users
+(function () {
+  const _prevOpen = window.openStoryViewer;
+  window.openStoryViewer = async function (st) {
+    if (st && st.musicData && typeof window.playStoryMusic === 'function') {
+      window.playStoryMusic(st.musicData);
+    }
+    if (typeof _prevOpen === 'function') {
+      // Avoid double-restarting music inside _prevOpen
+      const savedPlay = window.playStoryMusic;
+      window.playStoryMusic = function () {};
+      try { await _prevOpen(st); } finally { window.playStoryMusic = savedPlay; }
+    }
+  };
+
+  if (typeof socket !== 'undefined' && socket) {
+    socket.off('story-reacted');
+    socket.on('story-reacted', (payload) => {
+      if (!payload || typeof currentUser === 'undefined' || !currentUser) return;
+      if (String(payload.userId) === String(currentUser._id)) return;
+      const vOv = document.getElementById('viewStoryOverlay');
+      const isViewingThisStory = vOv && vOv.style.display !== 'none' &&
+        typeof activeViewedStory !== 'undefined' && activeViewedStory &&
+        String(activeViewedStory._id) === String(payload.storyId);
+      if (isViewingThisStory || String(payload.ownerId) === String(currentUser._id)) {
+        if (typeof window.show3DLuxuryStoryEmoji === 'function') {
+          window.show3DLuxuryStoryEmoji(payload.emoji || '❤️');
+        }
+      }
+      if (isViewingThisStory) {
+        const namesEl = document.getElementById('storyViewersNames');
+        if (namesEl && Array.isArray(payload.reactions)) {
+          const reactsTxt = payload.reactions.map((r) => `${r.userName} ${r.emoji}`).join(', ');
+          const baseSeen = namesEl.textContent.split('•')[0].trim();
+          namesEl.textContent = reactsTxt ? `${baseSeen ? baseSeen + ' • ' : ''}${reactsTxt}` : baseSeen;
+        }
+      }
+    });
+  }
+})();

@@ -132,6 +132,7 @@ ${transcript}`;
       story.reactions.push({ userId: String(userId), userName: userName || 'User', emoji: emoji || '❤️' });
       await story.save();
       io.emit('stories-updated');
+      io.emit('story-reacted', { storyId: String(story._id), ownerId: String(story.userId), userId: String(userId), userName: userName || 'User', emoji: emoji || '❤️', reactions: story.reactions || [] });
       res.json(story.toObject());
     } catch (err) {
       res.status(500).json({ error: err.message });
