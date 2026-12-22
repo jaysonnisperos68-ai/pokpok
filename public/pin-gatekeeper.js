@@ -106,3 +106,43 @@
   setInterval(enhancePinInputs, 250);
   document.addEventListener('focusin', enhancePinInputs, true);
 })();
+
+// v125: 0ms MutationObserver + readonly-unlock trick so Samsung Keyboard never opens the 🔑 💳 📍 autofill bar
+(function () {
+  function stripAutofillFromPin(inp) {
+    if (!inp || inp.dataset.pkAutofillStripped) return;
+    const box = inp.closest('div[id*="pin" i], div[class*="pin" i], .login-overlay');
+    if (!box) return;
+    const boxText = (box.textContent || '');
+    if (!boxText.includes('PIN') && !boxText.includes('Locked:')) return;
+
+    inp.dataset.pkAutofillStripped = '1';
+    inp.type = 'tel';
+    inp.classList.add('pk-pin-masked');
+    inp.name = 'pin_digits_' + Math.random().toString(36).slice(2, 7);
+    inp.setAttribute('autocomplete', 'off');
+    inp.setAttribute('autocorrect', 'off');
+    inp.setAttribute('autocapitalize', 'off');
+    inp.setAttribute('spellcheck', 'false');
+    inp.setAttribute('inputmode', 'numeric');
+    inp.setAttribute('enterkeyhint', 'go');
+    inp.setAttribute('data-lpignore', 'true');
+    inp.setAttribute('data-1p-ignore', 'true');
+    inp.setAttribute('data-bwignore', 'true');
+    inp.setAttribute('data-form-type', 'other');
+    inp.setAttribute('aria-autocomplete', 'none');
+
+    // Briefly set readonly before focus so Android IME treats it as plain non-autofill input
+    inp.setAttribute('readonly', 'readonly');
+    setTimeout(() => {
+      inp.removeAttribute('readonly');
+      try { inp.focus(); } catch (e) {}
+    }, 60);
+  }
+
+  const obs = new MutationObserver(() => {
+    document.querySelectorAll('input').forEach(stripAutofillFromPin);
+  });
+  obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+  document.querySelectorAll('input').forEach(stripAutofillFromPin);
+})();
