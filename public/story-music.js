@@ -486,3 +486,85 @@ window.show3DLuxuryStoryEmoji = function (emoji) {
     });
   }
 })();
+
+// v103: Single persistent AudioContext + clean HTMLAudio reset so unlimited in/out/in/out always plays
+(function () {
+  const TRACKS = {
+    'preset:piano': { tempo: 380, wave: 'sine', notes: [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25, 587.33, 698.46, 880, 783.99] },
+    'preset:lofi': { tempo: 440, wave: 'triangle', notes: [329.63, 392.00, 493.88, 587.33, 493.88, 392.00, 293.66, 349.23, 440.00, 523.25] },
+    'preset:acoustic': { tempo: 340, wave: 'triangle', notes: [392.00, 493.88, 587.33, 783.99, 659.25, 587.33, 493.88, 440.00] },
+    'preset:dreamy': { tempo: 480, wave: 'sine', notes: [440.00, 554.37, 659.25, 880.00, 830.61, 659.25, 554.37, 493.88] },
+    'preset:pop': { tempo: 260, wave: 'sine', notes: [523.25, 523.25, 659.25, 783.99, 659.25, 783.99, 1046.50, 783.99] }
+  };
+
+  let loopTimer = null;
+  let htmlAudio = null;
+
+  function getSharedAudioCtx() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!window._sharedStoryAudioCtx || window._sharedStoryAudioCtx.state === 'closed') {
+      window._sharedStoryAudioCtx = new Ctx();
+    }
+    if (window._sharedStoryAudioCtx.state === 'suspended') {
+      window._sharedStoryAudioCtx.resume().catch(() => {});
+    }
+    return window._sharedStoryAudioCtx;
+  }
+
+  window.stopStoryMusic = function () {
+    if (loopTimer) {
+      clearInterval(loopTimer);
+      loopTimer = null;
+    }
+    if (htmlAudio) {
+      try {
+        htmlAudio.pause();
+        htmlAudio.currentTime = 0;
+      } catch (e) {}
+      htmlAudio = null;
+    }
+  };
+
+  window.playStoryMusic = function (musicData) {
+    window.stopStoryMusic();
+    if (!musicData) return;
+
+    if (musicData.startsWith('data:audio') || musicData.startsWith('http')) {
+      htmlAudio = new Audio(musicData);
+      htmlAudio.loop = true;
+      htmlAudio.volume = 0.85;
+      htmlAudio.currentTime = 0;
+      htmlAudio.play().catch(() => {});
+      return;
+    }
+
+    const preset = TRACKS[musicData];
+    if (!preset || !preset.notes.length) return;
+    const ctx = getSharedAudioCtx();
+    if (!ctx) return;
+
+    let step = 0;
+    const playNote = () => {
+      if (!loopTimer) return;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const freq = preset.notes[step % preset.notes.length];
+      step++;
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = preset.wave || 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (preset.tempo / 1000) * 0.92);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + (preset.tempo / 1000) * 0.95);
+      } catch (e) {}
+    };
+
+    loopTimer = setInterval(playNote, preset.tempo);
+    playNote();
+  };
+})();
