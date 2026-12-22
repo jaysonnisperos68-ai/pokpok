@@ -1721,6 +1721,12 @@ function formatMessageTime(isoDate) {
 }
 
 function appendMessageToUI(msg) {
+  if (!msg || !activeChat || !currentUser) return;
+  const _me = String(currentUser._id || ''), _to = String(activeChat.id || '');
+  if (!isGroupChatId(_to)) {
+    const _s = String(msg.senderId || ''), _r = String(msg.receiverId || '');
+    if (!((_s === _me && _r === _to) || (_s === _to && _r === _me))) return;
+  } else if (String(msg.room || msg.receiverId || '') !== _to) { return; }
   const area = document.getElementById('messagesArea');
   const isMe = String(msg.senderId) === String(currentUser._id);
   const msgId = String(msg._id || Date.now() + Math.random());
