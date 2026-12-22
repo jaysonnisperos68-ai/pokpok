@@ -568,3 +568,140 @@ window.show3DLuxuryStoryEmoji = function (emoji) {
     playNote();
   };
 })();
+
+// v104: Zero-Delay Story Open + Persistent Audio Engine for Unlimited In/Out/In/Out
+(function () {
+  const TRACKS = {
+    'preset:piano': { tempo: 380, wave: 'sine', notes: [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25, 587.33, 698.46, 880, 783.99] },
+    'preset:lofi': { tempo: 440, wave: 'triangle', notes: [329.63, 392.00, 493.88, 587.33, 493.88, 392.00, 293.66, 349.23, 440.00, 523.25] },
+    'preset:acoustic': { tempo: 340, wave: 'triangle', notes: [392.00, 493.88, 587.33, 783.99, 659.25, 587.33, 493.88, 440.00] },
+    'preset:dreamy': { tempo: 480, wave: 'sine', notes: [440.00, 554.37, 659.25, 880.00, 830.61, 659.25, 554.37, 493.88] },
+    'preset:pop': { tempo: 260, wave: 'sine', notes: [523.25, 523.25, 659.25, 783.99, 659.25, 783.99, 1046.50, 783.99] }
+  };
+
+  let timerId = null;
+  const reusableAudio = new Audio();
+  reusableAudio.loop = true;
+  reusableAudio.volume = 0.85;
+
+  function ensureAudioCtx() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!window._pokpokMasterAudioCtx || window._pokpokMasterAudioCtx.state === 'closed') {
+      window._pokpokMasterAudioCtx = new Ctx();
+    }
+    if (window._pokpokMasterAudioCtx.state === 'suspended') {
+      window._pokpokMasterAudioCtx.resume().catch(() => {});
+    }
+    return window._pokpokMasterAudioCtx;
+  }
+
+  window.stopStoryMusic = function () {
+    if (timerId !== null) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+    try {
+      reusableAudio.pause();
+      reusableAudio.currentTime = 0;
+    } catch (e) {}
+  };
+
+  window.playStoryMusic = function (musicData) {
+    window.stopStoryMusic();
+    if (!musicData) return;
+
+    if (musicData.startsWith('data:audio') || musicData.startsWith('http')) {
+      try {
+        if (reusableAudio.src !== musicData) reusableAudio.src = musicData;
+        reusableAudio.currentTime = 0;
+        reusableAudio.play().catch(() => {});
+      } catch (e) {}
+      return;
+    }
+
+    const preset = TRACKS[musicData];
+    if (!preset || !preset.notes.length) return;
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+
+    let step = 0;
+    const tick = () => {
+      if (timerId === null) return;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const freq = preset.notes[step % preset.notes.length];
+      step++;
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = preset.wave || 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (preset.tempo / 1000) * 0.92);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + (preset.tempo / 1000) * 0.95);
+      } catch (e) {}
+    };
+
+    timerId = setInterval(tick, preset.tempo);
+    tick();
+  };
+
+  // Direct zero-delay openStoryViewer replacement (no stacked closures)
+  window.openStoryViewer = function (st) {
+    if (!st) return;
+    window.activeViewedStory = st;
+    if (typeof activeViewedStory !== 'undefined') activeViewedStory = st;
+
+    // 1. 0ms Instant Audio Start
+    window.stopStoryMusic();
+    if (st.musicData) window.playStoryMusic(st.musicData);
+
+    // 2. 0ms Instant UI Render
+    const authorEl = document.getElementById('storyViewerAuthor');
+    if (authorEl) authorEl.textContent = `📸 ${st.userName || 'User'}'s Story`;
+    const box = document.getElementById('storyViewerContent');
+    if (box) {
+      box.style.background = st.bgGradient || 'linear-gradient(135deg, #1e293b, #0f172a)';
+      box.innerHTML =
+        (st.image ? `<img src="${st.image}" style="max-width:100%; max-height:260px; border-radius:12px; margin-bottom:8px;">` : '') +
+        (st.text ? `<div style="font-size:17px; font-weight:700;">${String(st.text).replace(/</g, '&lt;')}</div>` : '') +
+        (st.musicTitle ? `<div id="activeStoryMusicPill" style="margin-top:10px; display:inline-flex; align-items:center; gap:8px; background:rgba(0,0,0,0.6); border:1px solid rgba(255,255,255,0.25); padding:6px 12px; border-radius:99px; font-size:12px; font-weight:700; color:#fff;"><span>${st.musicTitle}</span><button type="button" onclick="event.stopPropagation(); stopStoryMusic();" style="background:none; border:none; color:#fca5a5; font-weight:800; cursor:pointer;">🔇</button></div>` : '');
+    }
+
+    const viewers = Array.isArray(st.viewers) ? st.viewers : [];
+    const reactions = Array.isArray(st.reactions) ? st.reactions : [];
+    const countEl = document.getElementById('storyViewersCount');
+    const namesEl = document.getElementById('storyViewersNames');
+    if (countEl) countEl.textContent = `👁️ ${viewers.length} view${viewers.length === 1 ? '' : 's'}`;
+    if (namesEl) {
+      const seenStr = viewers.length ? 'Seen by: ' + viewers.map((v) => v.userName).join(', ') : '';
+      const reactStr = reactions.length ? 'Reactions: ' + reactions.map((r) => `${r.userName} ${r.emoji}`).join(', ') : '';
+      namesEl.textContent = [seenStr, reactStr].filter(Boolean).join(' • ');
+    }
+
+    const vOv = document.getElementById('viewStoryOverlay');
+    if (vOv) vOv.style.display = 'flex';
+
+    // 3. Non-blocking background sync for view count & latest reactions
+    if (typeof currentUser !== 'undefined' && currentUser && st._id) {
+      fetch(`/api/stories/${st._id}/view`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: String(currentUser._id), userName: currentUser.name })
+      }).then((r) => r.json()).then((updated) => {
+        if (!updated || !updated.viewers) return;
+        st.viewers = updated.viewers;
+        st.reactions = updated.reactions || st.reactions || [];
+        if (countEl) countEl.textContent = `👁️ ${st.viewers.length} view${st.viewers.length === 1 ? '' : 's'}`;
+        if (namesEl) {
+          const s2 = st.viewers.length ? 'Seen by: ' + st.viewers.map((v) => v.userName).join(', ') : '';
+          const r2 = st.reactions.length ? 'Reactions: ' + st.reactions.map((r) => `${r.userName} ${r.emoji}`).join(', ') : '';
+          namesEl.textContent = [s2, r2].filter(Boolean).join(' • ');
+        }
+      }).catch(() => {});
+    }
+  };
+})();
