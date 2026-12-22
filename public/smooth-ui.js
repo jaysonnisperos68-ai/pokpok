@@ -88,3 +88,93 @@
     });
   }
 })();
+(function () {
+  const unlockedThisSession = new Set();
+
+  function getActiveRoomKey() {
+    if (typeof activeChat === 'undefined' || !activeChat) return '';
+    return typeof getRoomId === 'function' ? String(getRoomId(activeChat.id)) : String(activeChat.id);
+  }
+
+  function getSavedRoomPin(roomKey) {
+    if (!roomKey) return '';
+    try {
+      return localStorage.getItem('chatPin_' + roomKey) || localStorage.getItem('pin_' + roomKey) || '';
+    } catch (e) { return ''; }
+  }
+
+  function enforceStrictPinShield() {
+    const roomKey = getActiveRoomKey();
+    const msgBox = document.getElementById('messagesContainer') || document.querySelector('.messages-container');
+    if (!msgBox) return;
+
+    const savedPin = getSavedRoomPin(roomKey);
+    const existingShield = document.getElementById('strictConvoPinShield');
+
+    if (!roomKey || !savedPin || unlockedThisSession.has(roomKey)) {
+      if (existingShield) existingShield.remove();
+      msgBox.style.filter = '';
+      msgBox.style.pointerEvents = '';
+      return;
+    }
+
+    msgBox.style.filter = 'blur(18px)';
+    msgBox.style.pointerEvents = 'none';
+
+    if (!existingShield) {
+      const host = msgBox.parentElement || document.body;
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+
+      const shield = document.createElement('div');
+      shield.id = 'strictConvoPinShield';
+      shield.style.cssText = 'position:absolute; inset:56px 0 64px 0; z-index:9650; background:rgba(15,23,42,0.92); backdrop-filter:blur(16px); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; color:#fff; animation:messengerModalIn 0.2s ease;';
+      shield.innerHTML = `
+        <div style="font-size:44px; margin-bottom:8px;">🔒</div>
+        <h3 style="margin:0 0 6px; font-size:18px; font-weight:900;">Locked Conversation</h3>
+        <p style="margin:0 0 16px; font-size:12.5px; color:#cbd5e1; max-width:260px;">
+          I-enter ang 4-Digit PIN para mabasa ang mga mensahe sa convo na ito.
+        </p>
+        <input id="strictPinUnlockInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••" style="width:150px; text-align:center; letter-spacing:10px; font-size:22px; font-weight:900; padding:10px; border-radius:14px; border:1.5px solid #38bdf8; background:rgba(30,41,59,0.95); color:#fff; margin-bottom:12px; outline:none;">
+        <button type="button" id="strictPinUnlockBtn" style="background:linear-gradient(135deg,#0084ff,#8b5cf6); color:#fff; border:none; padding:10px 26px; border-radius:14px; font-size:14px; font-weight:800; cursor:pointer;">
+          🔓 Unlock Conversation
+        </button>
+        <div id="strictPinErrText" style="color:#f87171; font-size:12px; font-weight:700; margin-top:8px; min-height:16px;"></div>
+      `;
+      host.appendChild(shield);
+
+      const inp = shield.querySelector('#strictPinUnlockInput');
+      const btn = shield.querySelector('#strictPinUnlockBtn');
+      const err = shield.querySelector('#strictPinErnText');
+
+      const tryUnlock = () => {
+        const val = (inp.value || '').trim();
+        if (val === savedPin) {
+          unlockedThisSession.add(roomKey);
+          shield.remove();
+          msgBox.style.filter = '';
+          msgBox.style.pointerEvents = '';
+        } else {
+          err.textContent = '❌ Maling PIN. Subukan ulit.';
+          inp.value = '';
+          inp.focus();
+        }
+      };
+
+      btn.onclick = tryUnlock;
+      inp.addEventListener('input', () => {
+        if ((inp.value || '').length === 4) tryUnlock();
+      });
+      setTimeout(() => inp.focus(), 80);
+    }
+  }
+
+  let lastSeenRoom = '';
+  setInterval(() => {
+    const curRoom = getActiveRoomKey();
+    if (lastSeenRoom && lastSeenRoom !== curRoom) {
+      unlockedThisSession.delete(lastSeenRoom);
+    }
+    lastSeenRoom = curRoom;
+    enforceStrictPinShield();
+  }, 150);
+})();
