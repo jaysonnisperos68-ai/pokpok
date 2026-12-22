@@ -1220,6 +1220,73 @@ app.post('/api/messages', async (req, res) => {
   }
 });
 
+// === v113: GUARANTEED MONGODB VAPID WEB PUSH ROUTES ===
+const webpush = require('web-push');
+const VapidKeySchema = new mongoose.Schema({ keyId: { type: String, unique: true }, publicKey: String, privateKey: String });
+const VapidKeyModel = mongoose.models.VapidKey || mongoose.model('VapidKey', VapidKeySchema);
+const PushSubSchema = new mongoose.Schema({
+  userId: { type: String, required: true, index: true },
+  endpoint: { type: String, required: true, unique: true },
+  keys: { p256dh: String, auth: String }
+}, { timestamps: true });
+const PushSub = mongoose.models.PushSub || mongoose.model('PushSub', PushSubSchema);
+let cachedVapidKeys = null;
+
+async function getPersistentVapidKeys() {
+  if (cachedVapidKeys) return cachedVapidKeys;
+  let doc = await VapidKeyModel.findOne({ keyId: 'master' }).lean();
+  if (!doc) {
+    const gen = webpush.generateVAPIDKeys();
+    doc = await VapidKeyModel.create({ keyId: 'master', publicKey: gen.publicKey, privateKey: gen.privateKey });
+  }
+  cachedVapidKeys = { publicKey: doc.publicKey, privateKey: doc.privateKey };
+  webpush.setVapidDetails('mailto:admin@pokpok.app', cachedVapidKeys.publicKey, cachedVapidKeys.privateKey);
+  return cachedVapidKeys;
+}
+
+app.get('/api/push/vapid-public-key', async (req, res) => {
+  try {
+    const k = await getPersistentVapidKeys();
+    res.json({ publicKey: k.publicKey });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/push/subscribe', async (req, res) => {
+  try {
+    const { userId, subscription } = req.body || {};
+    if (!userId || !subscription || !subscription.endpoint) return res.status(400).json({ error: 'Invalid subscription' });
+    await PushSub.findOneAndUpdate(
+      { endpoint: subscription.endpoint },
+      { userId: String(userId), endpoint: subscription.endpoint, keys: subscription.keys || {} },
+      { upsert: true, new: true }
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+async function sendWebPushToUser(targetUserId, payloadObj) {
+  try {
+    if (!targetUserId) return;
+    await getPersistentVapidKeys();
+    const subs = await PushSub.find({ userId: String(targetUserId) }).lean();
+    if (!subs.length) return;
+    const bodyStr = JSON.stringify(payloadObj);
+    await Promise.all(subs.map(async (s) => {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, bodyStr);
+      } catch (err) {
+        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+          await PushSub.deleteOne({ _id: s._id }).catch(() => {});
+        }
+      }
+    }));
+  } catch (e) {}
+}
+
 app.get('/api/messages/:room', async (req, res) => {
   try {
     const roomParam = req.params.room;
@@ -1510,72 +1577,6 @@ app.use((req, res) => {
 
 const PORT = process.env.PORT || 3000;
 
-// === v113: GUARANTEED MONGODB VAPID WEB PUSH ROUTES ===
-const webpush = require('web-push');
-const VapidKeySchema = new mongoose.Schema({ keyId: { type: String, unique: true }, publicKey: String, privateKey: String });
-const VapidKeyModel = mongoose.models.VapidKey || mongoose.model('VapidKey', VapidKeySchema);
-const PushSubSchema = new mongoose.Schema({
-  userId: { type: String, required: true, index: true },
-  endpoint: { type: String, required: true, unique: true },
-  keys: { p256dh: String, auth: String }
-}, { timestamps: true });
-const PushSub = mongoose.models.PushSub || mongoose.model('PushSub', PushSubSchema);
-let cachedVapidKeys = null;
-
-async function getPersistentVapidKeys() {
-  if (cachedVapidKeys) return cachedVapidKeys;
-  let doc = await VapidKeyModel.findOne({ keyId: 'master' }).lean();
-  if (!doc) {
-    const gen = webpush.generateVAPIDKeys();
-    doc = await VapidKeyModel.create({ keyId: 'master', publicKey: gen.publicKey, privateKey: gen.privateKey });
-  }
-  cachedVapidKeys = { publicKey: doc.publicKey, privateKey: doc.privateKey };
-  webpush.setVapidDetails('mailto:admin@pokpok.app', cachedVapidKeys.publicKey, cachedVapidKeys.privateKey);
-  return cachedVapidKeys;
-}
-
-app.get('/api/push/vapid-public-key', async (req, res) => {
-  try {
-    const k = await getPersistentVapidKeys();
-    res.json({ publicKey: k.publicKey });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/push/subscribe', async (req, res) => {
-  try {
-    const { userId, subscription } = req.body || {};
-    if (!userId || !subscription || !subscription.endpoint) return res.status(400).json({ error: 'Invalid subscription' });
-    await PushSub.findOneAndUpdate(
-      { endpoint: subscription.endpoint },
-      { userId: String(userId), endpoint: subscription.endpoint, keys: subscription.keys || {} },
-      { upsert: true, new: true }
-    );
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-async function sendWebPushToUser(targetUserId, payloadObj) {
-  try {
-    if (!targetUserId) return;
-    await getPersistentVapidKeys();
-    const subs = await PushSub.find({ userId: String(targetUserId) }).lean();
-    if (!subs.length) return;
-    const bodyStr = JSON.stringify(payloadObj);
-    await Promise.all(subs.map(async (s) => {
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, bodyStr);
-      } catch (err) {
-        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
-          await PushSub.deleteOne({ _id: s._id }).catch(() => {});
-        }
-      }
-    }));
-  } catch (e) {}
-}
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
