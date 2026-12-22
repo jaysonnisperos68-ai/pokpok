@@ -214,3 +214,69 @@
     });
   }, 30);
 })();
+(function () {
+  if (!document.getElementById('realMessengerSmoothCss')){
+    const st = document.createElement('style');
+    st.id = 'realMessengerSmoothCss';
+    st.textContent = `#keyframes messengerShimmer { 0% { opacity: 0.35; } 50% { opacity: 0.75; } 100% { opacity: 0.35; } } .msg-skeleton-bubble { height: 34px; border-radius: 18px; background: rgba(148,163,184,0.22); margin: 8px 14px; animation: messengerShimmer 1.1s infinite; }`;
+    document.head.appendChild(st);
+  }
+
+  function getCurrentChatPartnerName() {
+    if (typeof activeChat !== 'undefined' && activeChat && activeChat.name) {
+      return String(activeChat.name).trim().toLowerCase();
+    }
+    const hdr = document.getElementById('chatHeaderName') || document.querySelector('#chatArea h3, .chat-header h3, [class*="header-name"]');
+    return hdr ? (hdr.textContent || '').trim().toLowerCase() : '';
+  }
+
+  function isGroupChat() {
+    if (typeof activeChat !== 'undefined' && activeChat) {
+      return !!(activeChat.isGroup || String(activeChat.id) === 'global' || String(activeChat.id).startsWith('group_'));
+    }
+    return false;
+  }
+
+  function showMessengerSkeleton(box) {
+    if (!box) return;
+    box.innerHTML = '<div class="msg-skeleton-bubble" style="width:58%;"></div><div class="msg-skeleton-bubble" style="width:46%; margin-left:auto;"></div><div class="msg-skeleton-bubble" style="width:66%;"></div><div class="msg-skeleton-bubble" style="width:40%; margin-left:auto;"></div>';
+  }
+
+  function purgeForeignBubbles(box) {
+    if (!box) return;
+    if (isGroupChat()) return;
+    const partner = getCurrentChatPartnerName();
+    const myName = (typeof currentUser !== 'undefined' && currentUser?.name) ? String(currentUser.name).trim().toLowerCase() : '';
+    if (!partner || !myName) return;
+
+    box.querySelectorAll('.message-row, .msg-row, [id^="msg-row-"]').forEach((row) => {
+      const senderEl = row.querySelector('.sender-name, .msg-sender, small, [class*="sender"]');
+      if (senderEl) {
+        const sName = (senderEl.textContent || '').trim().toLowerCase();
+        if (sName && sName !== partner && sName !== myName && !sName.includes(partner) && !sName.includes(myName)) {
+          row.remove();
+        }
+      }
+    });
+  }
+
+  let lastPartner = '';
+  document.addEventListener('pointerdown', (e) => {
+    const item = e.target.closest('.chat-item, .user-item, [onclick*="openChat"], [onclick*="selectUser"]');
+    if (item) {
+      const box = document.getElementById('messagesContainer') || document.querySelector('.messages-container');
+      showMessengerSkeleton(box);
+    }
+  }, true);
+
+  setInterval(() => {
+    const box = document.getElementById('messagesContainer') || document.querySelector('.messages-container');
+    if (!box) return;
+    const partner = getCurrentChatPartnerName();
+    if (partner && partner !== lastPartner) {
+      lastPartner = partner;
+      showMessengerSkeleton(box);
+    }
+    purgeForeignBubbles(box);
+  }, 20);
+})();
