@@ -54,3 +54,55 @@
 
   setInterval(enforceInstantPinGate, 50);
 })();
+
+// v124: Hide Samsung/Chrome autofill toolbar (🔑 💳 📍) on PIN input & bind keyboard 'Go' / 'Enter' to Unlock button
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+    input.pk-pin-masked {
+      -webkit-text-security: disc !important;
+      text-security: disc !important;
+    }
+  `;
+  document.head.appendChild(st);
+
+  function enhancePinInputs() {
+    document.querySelectorAll('input[type="password"], input[maxlength="4"], input[placeholder*="PIN" i]').forEach((inp) => {
+      const box = inp.closest('div[id*="pin" i], div[class*="pin" i], .login-overlay');
+      if (!box) return;
+      const boxText = (box.textContent || '');
+      if (!boxText.includes('PIN') && !boxText.includes('Locked:')) return;
+
+      if (inp.type === 'password') {
+        inp.type = 'tel';
+        inp.classList.add('pk-pin-masked');
+      }
+      inp.setAttribute('inputmode', 'numeric');
+      inp.setAttribute('pattern', '[0-9]*');
+      inp.setAttribute('enterkeyhint', 'go');
+      inp.setAttribute('autocomplete', 'one-time-code');
+      inp.setAttribute('autocorrect', 'off');
+      inp.setAttribute('autocapitalize', 'off');
+      inp.setAttribute('spellcheck', 'false');
+      inp.setAttribute('data-lpignore', 'true');
+      inp.setAttribute('data-form-type', 'other');
+
+      if (!inp.dataset.pkGoBound) {
+        inp.dataset.pkGoBound = '1';
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.keyCode === 13) {
+            e.preventDefault();
+            e.stopPropagation();
+            const unlockBtn = Array.from(box.querySelectorAll('button')).find((b) =>
+              /unlock|save|confirm|open|ok/i.test((b.textContent || '').trim())
+            );
+            if (unlockBtn) unlockBtn.click();
+          }
+        });
+      }
+    });
+  }
+
+  setInterval(enhancePinInputs, 250);
+  document.addEventListener('focusin', enhancePinInputs, true);
+})();
