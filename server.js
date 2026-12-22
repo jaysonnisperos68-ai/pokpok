@@ -1244,6 +1244,14 @@ async function getPersistentVapidKeys() {
   return cachedVapidKeys;
 }
 
+app.get('/api/push/status', async (req, res) => {
+  try {
+    const list = await PushSub.find({}, 'userId createdAt').lean();
+    res.json({ count: list.length, subscribers: list });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 app.get('/api/push/vapid-public-key', async (req, res) => {
   try {
     const k = await getPersistentVapidKeys();
@@ -1277,9 +1285,9 @@ async function sendWebPushToUser(targetUserId, payloadObj) {
     const bodyStr = JSON.stringify(payloadObj);
     await Promise.all(subs.map(async (s) => {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, bodyStr);
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, bodyStr); console.log('[WEB-PUSH] DELIVERED OK to user:', targetUserId);
       } catch (err) {
-        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+        console.error('[WEB-PUSH] FAILED for user:', targetUserId, err && err.statusCode, err && err.message); if (err && (err.statusCode === 404 || err.statusCode === 410)) {
           await PushSub.deleteOne({ _id: s._id }).catch(() => {});
         }
       }
