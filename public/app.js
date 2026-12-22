@@ -2897,12 +2897,12 @@ function closeForwardModal() {
 }
 
 function viewMyAvatar() {
-  openPhotoViewer('My Profile Photo', currentUser.name, currentUser.avatar, currentUser.color, true);
+  openPhotoViewer('My Profile Photo', currentUser.name, currentUser.avatar, currentUser.color, true); const _sw=document.getElementById('profileModalSettingsWrap'); if(_sw) _sw.style.display='flex';
 }
 
 function viewActiveChatAvatar() {
   if (isGroupChatId(activeChat.id)) return;
-  openPhotoViewer(activeChat.name, activeChat.name, activeChat.avatar, activeChat.color, false);
+  openPhotoViewer(activeChat.name, activeChat.name, activeChat.avatar, activeChat.color, false); const _sw=document.getElementById('profileModalSettingsWrap'); if(_sw) _sw.style.display='none';
 }
 
 function openPhotoViewer(title, name, avatar, color, canChange) {
