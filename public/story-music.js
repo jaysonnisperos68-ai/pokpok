@@ -350,3 +350,4 @@ window.show3DLuxuryStoryEmoji = function (emoji) {
     setTimeout(() => el.remove(), 1850);
   }
 };
+(function(){const _oa=window.alert;window.alert=function(m){if(typeof m==='string'&&m.includes('reaction to')&&m.includes('story!'))return;return _oa.apply(this,arguments);};})();

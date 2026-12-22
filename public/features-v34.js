@@ -390,7 +390,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: String(currentUser._id), userName: currentUser.name, emoji })
     });
-    alert(`Sent ${emoji} reaction to ${activeViewedStory.userName}'s story!`);
+    if(typeof window.show3DLuxuryStoryEmoji==='function') window.show3DLuxuryStoryEmoji(emoji);
   };
 
   socket.on('stories-updated', () => loadStoriesStrip());
