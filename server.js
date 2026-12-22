@@ -1508,20 +1508,23 @@ app.use((req, res) => {
 
 
 
-// === v108: TRUE WEB PUSH (VAPID) FOR LOCKSCREEN & BACKGROUND NOTIFICATIONS ===
+// === v111: PERSISTENT MONGODB VAPID KEYS & TRUE WEB PUSH ===
 const webpush = require('web-push');
-const fsPush = require('fs');
-const pathPush = require('path');
-const vapidFile = pathPush.join(__dirname, '.vapid-keys.json');
-let vapidKeys;
-if (fsPush.existsSync(vapidFile)) {
-  vapidKeys = JSON.parse(fsPush.readFileSync(vapidFile, 'utf8'));
-} else {
-  vapidKeys = webpush.generateVAPIDKeys();
-  try { fsPush.writeFileSync(vapidFile, JSON.stringify(vapidKeys)); } catch (e) {}
-}
-webpush.setVapidDetails('mailto:admin@pokpok.app', vapidKeys.publicKey, vapidKeys.privateKey);
+const VapidKeySchema = new mongoose.Schema({ keyId: { type: String, unique: true }, publicKey: String, privateKey: String });
+const VapidKeyModel = mongoose.models.VapidKey || mongoose.model('VapidKey', VapidKeySchema);
+let cachedVapidKeys = null;
 
+async function getPersistentVapidKeys() {
+  if (cachedVapidKeys) return cachedVapidKeys;
+  let doc = await VapidKeyModel.findOne({ keyId: 'master' }).lean();
+  if (!doc) {
+    const gen = webpush.generateVAPIDKeys();
+    doc = await VapidKeyModel.create({ keyId: 'master', publicKey: gen.publicKey, privateKey: gen.privateKey });
+  }
+  cachedVapidKeys = { publicKey: doc.publicKey, privateKey: doc.privateKey };
+  webpush.setVapidDetails('mailto:admin@pokpok.app', cachedVapidKeys.publicKey, cachedVapidKeys.privateKey);
+  return cachedVapidKeys;
+}
 const PushSubSchema = new mongoose.Schema({
   userId: { type: String, required: true, index: true },
   endpoint: { type: String, required: true, unique: true },
@@ -1529,9 +1532,7 @@ const PushSubSchema = new mongoose.Schema({
 }, { timestamps: true });
 const PushSub = mongoose.models.PushSub || mongoose.model('PushSub', PushSubSchema);
 
-app.get('/api/push/vapid-public-key', (req, res) => {
-  res.json({ publicKey: vapidKeys.publicKey });
-});
+app.get('/api/push/vapid-public-key', async (req, res) => { try { const k = await getPersistentVapidKeys(); res.json({ publicKey: k.publicKey }); } catch (e) { res.status(500).json({ error: e.message }); } });
 
 app.post('/api/push/subscribe', async (req, res) => {
   try {
@@ -1551,7 +1552,7 @@ app.post('/api/push/subscribe', async (req, res) => {
 async function sendWebPushToUser(targetUserId, payloadObj) {
   try {
     if (!targetUserId) return;
-    const subs = await PushSub.find({ userId: String(targetUserId) }).lean();
+    await getPersistentVapidKeys(); const subs = await PushSub.find({ userId: String(targetUserId) }).lean();
     if (!subs.length) return;
     const bodyStr = JSON.stringify(payloadObj);
     await Promise.all(subs.map(async (s) => {

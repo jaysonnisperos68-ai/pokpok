@@ -443,3 +443,47 @@
     });
   }
 })();
+
+// v111: Force fresh VAPID sync on load + clear diagnostic if running inside WebView APK without PushManager
+(function () {
+  window.checkPushDiagnostic = async function () {
+    const hasSW = 'serviceWorker' in navigator;
+    const hasPush = 'PushManager' in window;
+    const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+    if (!hasSW || !hasPush) {
+      alert('ℹ️ Info: Ang gamit mong app ay Android WebView APK (walang browser PushManager). Para makatanggap ng background push notifications sa Android, buksan ang https://onrender.com sa Google Chrome -> Add to Home Screen (Install App), o lagyan ng Firebase FCM ang APK.');
+      return;
+    }
+    if (perm !== 'granted') {
+      const p = await Notification.requestPermission().catch(() => perm);
+      if (p !== 'granted') {
+        alert('⚠️ Naka-block ang Notification permission (' + p + '). I-allow sa Chrome/Phone Settings -> Notifications.');
+        return;
+      }
+    }
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      const keyRes = await fetch('/api/push/vapid-public-key');
+      const { publicKey } = await keyRes.json();
+      let sub = await reg.pushManager.getSubscription();
+      if (sub) { await sub.unsubscribe().catch(() => {}); }
+      const padding = '='.repeat((4 - publicKey.length % 4) % 4);
+      const base64 = (publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const rawData = window.atob(base64);
+      const appServerKey = new Uint8Array(rawData.length);
+      for (let i = 0; i < rawData.length; ++i) appServerKey[i] = rawData.charCodeAt(i);
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appServerKey });
+      if (typeof currentUser !== 'undefined' && currentUser && currentUser._id) {
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: String(currentUser._id), subscription: sub })
+        });
+      }
+      reg.showNotification('💬 Pokpok Push Active!', { body: '✅ Naka-link na sa MongoDB Push ang phone na ito!', icon: '/icon-192.png' });
+    } catch (err) {
+      alert('Push error: ' + (err && err.message ? err.message : err));
+    }
+  };
+})();
