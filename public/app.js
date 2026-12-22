@@ -1429,7 +1429,7 @@ socket.on('chat-relation-updated', (updated) => {
 });
 
 async function openChat(id, name, avatar, color, statusText) {
-  activeChat = { id: String(id), name, avatar, color };document.getElementById('messagesArea').innerHTML='';
+  activeChat = { id: String(id), name, avatar, color }; window._roomCache = window._roomCache || {}; const _cRoom = getRoomId(id); if (window._roomCache[_cRoom]) { renderMessages(window._roomCache[_cRoom]); } else { document.getElementById('messagesArea').innerHTML = ''; }
   const _msgBox = document.getElementById('messagesArea'); if (_msgBox) _msgBox.innerHTML = '';
   Object.keys(messageDataStore).forEach((k) => delete messageDataStore[k]);
   cancelReplyQuote();
@@ -1499,7 +1499,7 @@ async function openChat(id, name, avatar, color, statusText) {
   }
 }
 
-function renderMessages(messages) {
+function renderMessages(messages) { try { if (activeChat && Array.isArray(messages)) { window._roomCache = window._roomCache || {}; window._roomCache[getRoomId(activeChat.id)] = messages; } } catch(e) {}
   const area = document.getElementById('messagesArea');
   area.innerHTML = '';
   const _v85Room = getRoomId(activeChat.id), _v85Me = String(currentUser?._id || ''), _v85To = String(activeChat?.id || '');

@@ -1235,14 +1235,14 @@ app.get('/api/messages/:room', async (req, res) => {
           { toEmail: 'global' },
           { room: { $exists: false } }
         ]
-      }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
+      }).sort({ createdAt: 1, _id: 1 }).sort({ createdAt: -1, _id: -1 }).limit(80).lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
+      return res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
     if (String(roomParam).startsWith('group_')) {
-      const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(400).lean();
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
+      const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).sort({ createdAt: -1, _id: -1 }).limit(80).lean();
+      return res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
     const parts = roomParam.split('_');
@@ -1280,14 +1280,14 @@ app.get('/api/messages/:room', async (req, res) => {
 
       const docs = await Message.find({ $or: orConditions })
         .sort({ createdAt: 1, _id: 1 })
-        .limit(500)
+        .sort({ createdAt: -1, _id: -1 }).limit(80)
         .lean();
 
-      return res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
+      return res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
-    const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).limit(300).lean();
-    res.json(docs.map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
+    const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).sort({ createdAt: -1, _id: -1 }).limit(80).lean();
+    res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
   } catch (err) {
     console.error('Load messages error:', err.message);
     res.status(500).json([]);
