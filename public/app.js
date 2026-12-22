@@ -1493,7 +1493,7 @@ async function openChat(id, name, avatar, color, statusText) {
   const res = await fetch(`/api/messages/${room}`);
   const messages = await res.json();
   if (String(activeChat.id) !== String(id)) return;
-  if(String(activeChat.id)!==String(id))return;renderMessages(messages);
+  if (room !== getRoomId(activeChat.id)) return; renderMessages(messages);
   if (isGroup || currentRoomRelation.status === 'accepted') {
     socket.emit('mark-seen', { room, userId: currentUser._id });
   }
@@ -3015,7 +3015,7 @@ socket.on('messages-seen', async ({ room }) => {
   if (room === getRoomId(activeChat.id)) {
     const res = await fetch(`/api/messages/${room}`);
     const messages = await res.json();
-    if(String(activeChat.id)!==String(id))return;renderMessages(messages);
+    if (room !== getRoomId(activeChat.id)) return; renderMessages(messages);
   }
 });
 
