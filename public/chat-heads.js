@@ -556,3 +556,4 @@
   }, 300);
 })();
 setInterval(() => { fetch('/api/push/vapid-public-key?warm=1').catch(() => {}); }, 240000);
+if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.update())); }

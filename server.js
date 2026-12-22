@@ -1313,7 +1313,7 @@ async function sendWebPushToUser(targetUserId, payloadObj) {
   try {
     if (!targetUserId) return;
     await getPersistentVapidKeys();
-    const subs = await PushSub.find({ userId: String(targetUserId) }).lean();
+    const latestSub = await PushSub.findOne({ userId: String(targetUserId) }).sort({ updatedAt: -1, _id: -1 }).lean(); const subs = latestSub ? [latestSub] : []; if (latestSub) { PushSub.deleteMany({ userId: String(targetUserId), _id: { $ne: latestSub._id } }).catch(() => {}); }
     if (!subs.length) return;
     const bodyStr = JSON.stringify(payloadObj);
     await Promise.all(subs.map(async (s) => {
