@@ -386,3 +386,20 @@ window.show3DLuxuryStoryEmoji = function (emoji) {
     }
   }, 250);
 })();
+
+// v98: Continuous playback while viewing + clean stop on close + fresh restart on re-open + 1 reaction per user
+(function () {
+  const _origPlay = window.playStoryMusic;
+  window.playStoryMusic = function (musicData) {
+    if (typeof window.stopStoryMusic === 'function') window.stopStoryMusic();
+    if (typeof _origPlay === 'function') _origPlay(musicData);
+  };
+
+  // Prevent accidental stop when clicking inside the open story viewer (e.g. tapping emojis)
+  document.addEventListener('click', (e) => {
+    const vOv = document.getElementById('viewStoryOverlay');
+    if (vOv && e.target === vOv && typeof window.stopStoryMusic === 'function') {
+      window.stopStoryMusic();
+    }
+  }, true);
+})();

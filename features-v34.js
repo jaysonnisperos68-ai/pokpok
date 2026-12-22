@@ -128,6 +128,7 @@ ${transcript}`;
       const story = await Story.findById(req.params.id);
       if (!story) return res.status(404).json({ error: 'Story not found' });
 
+      story.reactions = (story.reactions || []).filter((r) => String(r.userId) !== String(userId));
       story.reactions.push({ userId: String(userId), userName: userName || 'User', emoji: emoji || '❤️' });
       await story.save();
       io.emit('stories-updated');
