@@ -651,3 +651,21 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
     if (!document.hidden) preWarmChatHead();
   });
 })();
+// purgeOldHtmlBubble
+
+// v132: Completely remove old in-app HTML chat head elements so ONLY the native Android ChatHeadService exists
+(function () {
+  window.spawnOrUpdateChatHead = function (opts) {
+    const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
+    if (plug && opts && opts.incrementUnread) {
+      plug.showChatHead({
+        senderId: String(opts.id || ''),
+        senderName: String(opts.name || 'User'),
+        messageText: String(opts.preview || 'Sent you a message')
+      }).catch(() => {});
+    }
+  };
+  setInterval(() => {
+    document.querySelectorAll('#pokpokChatHeadDock, #pokpokFloatingChatHeads, .pokpok-chat-head-bubble').forEach((el) => el.remove());
+  }, 300);
+})();
