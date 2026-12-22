@@ -1278,7 +1278,7 @@ app.get('/api/messages/:room', async (req, res) => {
         );
       }
 
-      const beforeTs = req.query.before ? new Date(req.query.before) : null; const finalQuery = beforeTs && !isNaN(beforeTs.getTime()) ? { $and: [{ $or: orConditions }, { createdAt: { $lt: beforeTs } }] } : { $or: orConditions }; const docs = await Message.find(finalQuery)
+      const beforeTs = req.query.before ? new Date(req.query.before) : null; const finalQuery = beforeTs && !isNaN(beforeTs.getTime()) ? { $and: [{ $or: orConditions }, { createdAt: { $lt: beforeTs } }] } : { $or: orConditions }; const docs = await Message.find(finalQuery, { senderAvatar: 0 })
         .sort({ createdAt: -1, _id: -1 }).limit(100)
         .lean();
 
