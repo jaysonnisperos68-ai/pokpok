@@ -1148,6 +1148,20 @@ async function validateGroupSendPermission(room, senderId) {
 }
 
 app.post('/api/messages', async (req, res) => {
+    const _hRec = req.body && req.body.receiverId ? String(req.body.receiverId) : '';
+    const _hSnd = req.body && req.body.senderId ? String(req.body.senderId) : '';
+    const _hNam = (req.body && req.body.senderName) ? String(req.body.senderName) : 'New Message';
+    const _hTxt = (req.body && req.body.text) ? String(req.body.text).slice(0, 120) : ((req.body && req.body.image) ? '📷 Sent a photo' : 'Sent you a message');
+    if (typeof sendWebPushToUser === 'function' && _hRec && _hRec !== _hSnd && !isGroupRoom(_hRec)) {
+      sendWebPushToUser(_hRec, {
+        title: '💬 ' + _hNam,
+        body: _hTxt,
+        senderId: _hSnd,
+        senderName: _hNam,
+        avatar: '',
+        image: ''
+      });
+    }
   try {
     const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, poll, replyTo } = req.body;
     const hasPoll = poll && poll.question && Array.isArray(poll.options) && poll.options.length >= 2;
