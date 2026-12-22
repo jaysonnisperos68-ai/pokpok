@@ -413,3 +413,33 @@
     if (!window._pkPushRegistered) registerDevicePush();
   }, 8000);
 })();
+
+// v110: Deep-link auto-open chat when tapping Android System Bubble or Lockscreen Notification
+(function () {
+  function openTargetSender(senderId, senderName) {
+    if (!senderId) return;
+    const tryOpen = setInterval(() => {
+      if (typeof openChat === 'function' && typeof currentUser !== 'undefined' && currentUser && currentUser._id) {
+        clearInterval(tryOpen);
+        openChat(String(senderId), senderName || 'User', '', '#0084ff', '');
+      }
+    }, 250);
+    setTimeout(() => clearInterval(tryOpen), 8000);
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const qChat = params.get('openChat');
+  const qName = params.get('senderName');
+  if (qChat) {
+    openTargetSender(qChat, qName);
+    try { window.history.replaceState({}, '', '/'); } catch (e) {}
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'OPEN_CHAT_FROM_BUBBLE') {
+        openTargetSender(ev.data.senderId, ev.data.senderName);
+      }
+    });
+  }
+})();
