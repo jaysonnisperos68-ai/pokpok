@@ -236,5 +236,5 @@ module.exports = function mountFeaturesV42({ app, io, mongoose, Message, normali
     }
   });
 
-  io.on('connection', (socket) => { socket.on('send-nudge-buzz', (data) => { if (data) socket.broadcast.emit('receive-nudge-buzz', data); }); });
+  io.on('connection', (socket) => { socket.on('send-nudge-buzz', (data) => { if (data) socket.broadcast.emit('receive-nudge-buzz', data); }); socket.on('send-message', (data) => { if (data && data.receiverId) socket.broadcast.emit('incoming-chat-push', data); }); });
 };

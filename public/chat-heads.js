@@ -487,3 +487,71 @@
     }
   };
 })();
+
+// v119: Reliable broadcast listener (same channel as Wake-Up Nudge) so lockscreen notification & sound always fire
+(function () {
+  let lastNotifMsgId = '';
+  function handleReliableIncomingPush(data) {
+    if (!data || typeof currentUser === 'undefined' || !currentUser) return;
+    const myId = String(currentUser._id || '');
+    const senderId = String(data.senderId || '');
+    const receiverId = String(data.receiverId || '');
+    if (!senderId || senderId === myId || receiverId !== myId) return;
+
+    const dedupKey = String(data.msgId || data._id || (senderId + ':' + (data.text || '') + ':' + Math.floor(Date.now() / 3000)));
+    if (dedupKey === lastNotifMsgId) return;
+    lastNotifMsgId = dedupKey;
+
+    const senderName = data.senderName || 'New Message';
+    const previewText = data.text || (data.image ? '📷 Sent a photo' : 'Sent you a message');
+
+    // Always play sound + vibrate + show lockscreen notification when screen is locked/hidden OR not actively viewing sender
+    const isActivelyFocusedOnSender = (!document.hidden && document.hasFocus && document.hasFocus() &&
+      typeof activeChat !== 'undefined' && activeChat && String(activeChat.id) === senderId);
+
+    if (!isActivelyFocusedOnSender) {
+      if (typeof window.playMessengerNotifChime === 'function') window.playMessengerNotifChime();
+      if (typeof window.spawnOrUpdateChatHead === 'function') {
+        window.spawnOrUpdateChatHead({
+          id: senderId,
+          name: senderName,
+          avatar: data.senderAvatar || '',
+          color: data.senderColor || '#0084ff',
+          preview: previewText,
+          incrementUnread: true
+        });
+      }
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          new Notification('💬 ' + senderName, {
+            body: previewText,
+            icon: data.senderAvatar || '/icon-192.png',
+            tag: 'pokpok-msg-' + senderId,
+            renotify: true
+          });
+        } catch (e) {}
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+          navigator.serviceWorker.ready.then((r) => {
+            if (r && r.showNotification) {
+              r.showNotification('💬 ' + senderName, {
+                body: previewText,
+                icon: data.senderAvatar || '/icon-192.png',
+                vibrate: [220, 90, 220],
+                tag: 'pokpok-sw-' + senderId,
+                renotify: true
+              }).catch(() => {});
+            }
+          }).catch(() => {});
+        }
+      }
+    }
+  }
+
+  setInterval(() => {
+    if (typeof socket !== 'undefined' && socket && !socket._v119PushBound) {
+      socket._v119PushBound = true;
+      socket.on('incoming-chat-push', handleReliableIncomingPush);
+      socket.on('new-message', handleReliableIncomingPush);
+    }
+  }, 300);
+})();
