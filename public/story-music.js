@@ -254,3 +254,99 @@
 
   setInterval(upgradeCreateStoryModal, 400);
 })();
+(function injectLuxury3dStoryCss() {
+  if (document.getElementById('luxury3dStoryReactCss')) return;
+  const st = document.createElement('style');
+  st.id = 'luxury3dStoryReactCss';
+  st.textContent = `
+    @keyframes luxury3dEmojiFloat {
+      0% {
+        opacity: 0;
+        transform: translate3d(0, 20px, -120px) scale(0.35) rotateY(-35deg) rotateX(20deg);
+        filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.85)) brightness(1.15);
+      }
+      18% {
+        opacity: 1;
+        transform: translate3d(var(--tx1), -45px, 60px) scale(1.28) rotateY(18deg) rotateX(-10deg);
+        filter: drop-shadow(0 12px 20px rgba(245, 158, 11, 0.75)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.6)) brightness(1.2);
+      }
+      65% {
+        opacity: 1;
+        transform: translate3d(var(--tx2), -180px, 110px) scale(1.12) rotateY(-14deg) rotateZ(var(--rz));
+        filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 12px rgba(251, 191, 36, 0.55));
+      }
+      100% {
+        opacity: 0;
+        transform: translate3d(var(--tx3), -310px, 30px) scale(0.85) rotateY(25deg) rotateZ(var(--rz));
+        filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.3));
+      }
+    }
+    @keyframes luxuryGoldRipple {
+      0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.95; }
+      100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+    }
+    .luxury-3d-stage {
+      position: fixed;
+      inset: 0;
+      perspective: 950px;
+      transform-style: preserve-3d;
+      pointer-events: none;
+      z-index: 99999;
+      overflow: hidden;
+    }
+    .luxury-3d-emoji {
+      position: absolute;
+      bottom: 16%;
+      user-select: none;
+      will-change: transform, opacity, filter;
+      animation: luxury3dEmojiFloat var(--dur) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .luxury-gold-ring {
+      position: fixed;
+      bottom: 16%;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(251, 191, 36, 0.9);
+      box-shadow: 0 0 22px rgba(245, 158, 11, 0.85), inset 0 0 14px rgba(255, 255, 255, 0.6);
+      pointer-events: none;
+      z-index: 99998;
+      animation: luxuryGoldRipple 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+window.show3DLuxuryStoryEmoji = function (emoji) {
+  let stage = document.getElementById('luxury3dEmojiStage');
+  if (!stage) {
+    stage = document.createElement('div');
+    stage.id = 'luxury3dEmojiStage';
+    stage.className = 'luxury-3d-stage';
+    document.body.appendChild(stage);
+  }
+  const baseLeft = 58 + (Math.random() * 18 - 9);
+  const ring = document.createElement('div');
+  ring.className = 'luxury-gold-ring';
+  ring.style.left = baseLeft + '%';
+  document.body.appendChild(ring);
+  setTimeout(() => ring.remove(), 800);
+
+  const sparkles = ['✨', '💫'];
+  for (let i = 0; i < 9; i++) {
+    const el = document.createElement('div');
+    el.className = 'luxury-3d-emoji';
+    el.textContent = i >= 7 ? sparkles[i % 2] : emoji;
+    const spread = (Math.random() - 0.5) * 140;
+    el.style.left = (baseLeft + (Math.random() - 0.5) * 26) + '%';
+    el.style.fontSize = (i >= 7 ? 20 : (32 + Math.random() * 18)) + 'px';
+    el.style.animationDelay = (i * 0.045) + 's';
+    el.style.setProperty('--dur', (1.25 + Math.random() * 0.45) + 's');
+    el.style.setProperty('--tx1', (spread * 0.45) + 'px');
+    el.style.setProperty('--tx2', (spread * 0.95) + 'px');
+    el.style.setProperty('--tx3', (spread * 1.3) + 'px');
+    el.style.setProperty('--rz', ((Math.random() - 0.5) * 44) + 'deg');
+    stage.appendChild(el);
+    setTimeout(() => el.remove(), 1850);
+  }
+};
