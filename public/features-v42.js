@@ -872,21 +872,42 @@
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: true });
+      const isMobileDev = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 820;
+      let stream = null;
+      if (isMobileDev) {
+        try { stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }); }
+        catch (e1) { stream = await navigator.mediaDevices.getDisplayMedia({ video: true }); }
+      } else {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: true });
+      }
       wtLocalStream = stream;
       const container = document.getElementById('wtPlayerContainer');
       if (container) {
         container.innerHTML = '<video id="wtScreenShareVideo" autoplay muted playsinline style="width:100%; height:100%; object-fit:contain; background:#000;"></video>';
-        document.getElementById('wtScreenShareVideo').srcObject = stream;
+        const vEl = document.getElementById('wtScreenShareVideo');
+        vEl.srcObject = stream;
+        vEl.play().catch(() => {});
       }
       const btn = document.getElementById('wtShareScreenBtn');
       if (btn) { btn.style.background = '#ef4444'; btn.style.color = '#fff'; btn.textContent = '⏹ Stop Sharing'; }
       const banner = document.getElementById('wtSyncBanner');
       if (banner) banner.textContent = '🖥️ Live Screen / Movie Streaming Active';
       stream.getVideoTracks()[0].onended = () => stopWtScreenShare(false);
-      socket.emit('wt-rtc-signal', { room: getRoomId(activeChat.id), fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Host', signalType: 'host-ready' });
+      const emitHostReady = () => {
+        if (wtLocalStream && typeof activeChat !== 'undefined' && activeChat) {
+          socket.emit('wt-rtc-signal', { room: getRoomId(activeChat.id), fromUserId: String(currentUser?._id || ''), fromName: currentUser?.name || 'Host', signalType: 'host-ready' });
+        }
+      };
+      emitHostReady();
+      if (window._wtHostHeartbeat) clearInterval(window._wtHostHeartbeat);
+      window._wtHostHeartbeat = setInterval(() => {
+        if (!wtLocalStream) { clearInterval(window._wtHostHeartbeat); return; }
+        if (Object.keys(wtHostPeers || {}).length === 0) emitHostReady();
+      }, 2500);
     } catch (err) {
-      if (err && err.name !== 'NotAllowedError') alert('Hindi masimulan ang screen share: ' + err.message);
+      if (err && err.name !== 'NotAllowedError') {
+        alert('Hindi masimulan ang Screen Share sa app/browser na ito. Buksan ang site sa Google Chrome sa phone para makapag-share screen.');
+      }
     }
   };
 
