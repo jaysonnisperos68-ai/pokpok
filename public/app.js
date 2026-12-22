@@ -411,6 +411,7 @@ async function submitCreatePoll() {
   };
 
   try {
+    fetch('/api/push/notify-message', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => {});
     const res = await fetch('/api/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -693,6 +694,7 @@ async function sendGeneratedAiImage() {
   };
 
   try {
+    fetch('/api/push/notify-message', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => {});
     const res = await fetch('/api/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1868,6 +1870,7 @@ document.getElementById('chatForm').onsubmit = async function(e) {
   toggleTonePolisherBar(false);
 
   try {
+    fetch('/api/push/notify-message', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => {});
     const res = await fetch('/api/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

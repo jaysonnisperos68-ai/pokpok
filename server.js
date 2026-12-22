@@ -1290,6 +1290,25 @@ app.post('/api/push/subscribe', async (req, res) => {
   }
 });
 
+app.post('/api/push/notify-message', async (req, res) => {
+  try {
+    const { receiverId, senderId, senderName, text, image } = req.body || {};
+    if (!receiverId || String(receiverId) === String(senderId) || isGroupRoom(receiverId)) {
+      return res.json({ ok: true, skipped: true });
+    }
+    await sendWebPushToUser(String(receiverId), {
+      title: '💬 ' + (senderName || 'New Message'),
+      body: text ? String(text).slice(0, 120) : (image ? '📷 Sent a photo' : 'Sent you a message'),
+      senderId: String(senderId || ''),
+      senderName: senderName || 'User',
+      avatar: '',
+      image: ''
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 async function sendWebPushToUser(targetUserId, payloadObj) {
   try {
     if (!targetUserId) return;
