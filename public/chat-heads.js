@@ -363,3 +363,53 @@
 
   setInterval(bindChatHeadSocket, 400);
 })();
+
+// v108: Auto-subscribe device to Server Web Push (VAPID) for Lockscreen Notifications
+(function () {
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+    return outputArray;
+  }
+
+  async function registerDevicePush() {
+    try {
+      if (typeof currentUser === 'undefined' || !currentUser || !currentUser._id) return;
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+      if (Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => {});
+      }
+      if (Notification.permission !== 'granted') return;
+
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      const keyRes = await fetch('/api/push/vapid-public-key');
+      const { publicKey } = await keyRes.json();
+      if (!publicKey) return;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey)
+        });
+      }
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: String(currentUser._id), subscription: sub })
+      });
+      window._pkPushRegistered = true;
+    } catch (e) {}
+  }
+
+  document.addEventListener('pointerdown', () => {
+    if (!window._pkPushRegistered) registerDevicePush();
+  }, { passive: true });
+  setInterval(() => {
+    if (!window._pkPushRegistered) registerDevicePush();
+  }, 8000);
+})();

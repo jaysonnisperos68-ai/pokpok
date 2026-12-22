@@ -1507,6 +1507,64 @@ app.use((req, res) => {
 
 
 
+
+// === v108: TRUE WEB PUSH (VAPID) FOR LOCKSCREEN & BACKGROUND NOTIFICATIONS ===
+const webpush = require('web-push');
+const fsPush = require('fs');
+const pathPush = require('path');
+const vapidFile = pathPush.join(__dirname, '.vapid-keys.json');
+let vapidKeys;
+if (fsPush.existsSync(vapidFile)) {
+  vapidKeys = JSON.parse(fsPush.readFileSync(vapidFile, 'utf8'));
+} else {
+  vapidKeys = webpush.generateVAPIDKeys();
+  try { fsPush.writeFileSync(vapidFile, JSON.stringify(vapidKeys)); } catch (e) {}
+}
+webpush.setVapidDetails('mailto:admin@pokpok.app', vapidKeys.publicKey, vapidKeys.privateKey);
+
+const PushSubSchema = new mongoose.Schema({
+  userId: { type: String, required: true, index: true },
+  endpoint: { type: String, required: true, unique: true },
+  keys: { p256dh: String, auth: String }
+}, { timestamps: true });
+const PushSub = mongoose.models.PushSub || mongoose.model('PushSub', PushSubSchema);
+
+app.get('/api/push/vapid-public-key', (req, res) => {
+  res.json({ publicKey: vapidKeys.publicKey });
+});
+
+app.post('/api/push/subscribe', async (req, res) => {
+  try {
+    const { userId, subscription } = req.body || {};
+    if (!userId || !subscription || !subscription.endpoint) return res.status(400).json({ error: 'Invalid sub' });
+    await PushSub.findOneAndUpdate(
+      { endpoint: subscription.endpoint },
+      { userId: String(userId), endpoint: subscription.endpoint, keys: subscription.keys || {} },
+      { upsert: true, new: true }
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+async function sendWebPushToUser(targetUserId, payloadObj) {
+  try {
+    if (!targetUserId) return;
+    const subs = await PushSub.find({ userId: String(targetUserId) }).lean();
+    if (!subs.length) return;
+    const bodyStr = JSON.stringify(payloadObj);
+    await Promise.all(subs.map(async (s) => {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, bodyStr);
+      } catch (err) {
+        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+          await PushSub.deleteOne({ _id: s._id }).catch(() => {});
+        }
+      }
+    }));
+  } catch (e) {}
+}
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
