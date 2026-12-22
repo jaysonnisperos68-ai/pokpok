@@ -1382,12 +1382,17 @@ io.on('connection', (socket) => {
   });
 
   socket.on('send-message', async (data) => {
-    if (typeof sendWebPushToUser === 'function' && receiverId && String(receiverId) !== String(senderId) && !isGroupRoom(receiverId)) {
-      sendWebPushToUser(String(receiverId), {
-        title: '💬 ' + (senderName || 'New Message'),
-        body: text ? String(text).slice(0, 120) : (image ? '📷 Sent a photo' : 'Sent you a message'),
-        senderId: String(senderId),
-        senderName: senderName || 'User',
+    const _pRec = data && data.receiverId ? String(data.receiverId) : '';
+    const _pSnd = data && data.senderId ? String(data.senderId) : '';
+    const _pNam = (data && data.senderName) ? String(data.senderName) : 'New Message';
+    const _pTxt = (data && data.text) ? String(data.text).slice(0, 120) : ((data && data.image) ? '📷 Sent a photo' : 'Sent you a message');
+    if (typeof sendWebPushToUser === 'function' && _pRec && _pRec !== _pSnd && !isGroupRoom(_pRec)) {
+      console.log('[WEB-PUSH] Sending push to:', _pRec, 'from:', _pNam);
+      sendWebPushToUser(_pRec, {
+        title: '💬 ' + _pNam,
+        body: _pTxt,
+        senderId: _pSnd,
+        senderName: _pNam,
         avatar: '',
         image: ''
       });
