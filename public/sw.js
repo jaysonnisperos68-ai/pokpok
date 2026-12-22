@@ -1,65 +1,34 @@
-self.addEventListener('install', (event) => {
+self.addEventListener('install', function (event) {
   self.skipWaiting();
 });
 
-self.addEventListener('activate', (event) => {
+self.addEventListener('activate', function (event) {
   event.waitUntil(self.clients.claim());
 });
 
-self.addEventListener('push', (event) => {
-  let data = { title: '🔔⏰ WAKE-UP ALARM!', body: 'Someone is buzzing you! Tap to open and stop alarm.', url: '/' };
+self.addEventListener('push', function (event) {
+  let data = { title: '💬 Pokpok Messenger', body: 'New message received', senderId: '', senderName: 'User', avatar: '', isAlarm: false };
   try {
     if (event.data) data = Object.assign(data, event.data.json());
   } catch (e) {}
 
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      tag: 'pokpok-wakeup-alarm',
-      renotify: true,
-      requireInteraction: true,
-      vibrate: [600, 150, 600, 150, 800, 150, 800],
-      actions: [{ action: 'open', title: '🛑 Open & Stop Alarm' }],
-      data: { url: data.url || '/' }
-    })
-  );
-});
+  const isAlarm = Boolean(data.isAlarm || (data.body && data.body.includes('Wake-Up Alarm Nudge')));
+  const targetUrl = data.senderId
+    ? `/?openChat=${encodeURIComponent(data.senderId)}&senderName=${encodeURIComponent(data.senderName || 'User')}`
+    : '/';
 
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsArr) => {
-      for (const client of clientsArr) {
-        if ('focus' in client) {
-          client.postMessage({ type: 'TRIGGER_WAKEUP_ALARM_UI' });
-          return client.focus();
-        }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow('/?wakeup=1');
-      }
-    })
-  );
-});
-
-// v110: Android Conversation Bubble & Deep-Link Notification Handler
-self.addEventListener('push', function (event) {
-  let data = { title: '💬 Pokpok Messenger', body: 'New message received', senderId: '', senderName: 'User', avatar: '' };
-  try { if (event.data) data = Object.assign(data, event.data.json()); } catch (e) {}
-  const targetUrl = data.senderId ? `/?openChat=${encodeURIComponent(data.senderId)}&senderName=${encodeURIComponent(data.senderName || 'User')}` : '/';
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: data.avatar || '/icon-192.png',
       badge: '/icon-192.png',
-      image: data.image || undefined,
-      vibrate: [220, 90, 220],
+      vibrate: isAlarm ? [450, 150, 450, 150, 600] : [220, 90, 220],
       timestamp: Date.now(),
-      tag: 'pokpok-convo-' + (data.senderId || 'general'),
+      tag: (isAlarm ? 'pokpok-alarm-' : 'pokpok-msg-') + (data.senderId || 'general'),
       renotify: true,
-      requireInteraction: true,
+      requireInteraction: isAlarm,
       actions: [
-        { action: 'open_chat', title: '💬 Open Chat' }
+        { action: 'open_chat', title: isAlarm ? '🛑 Open & Stop Alarm' : '💬 Open Chat' }
       ],
       data: { url: targetUrl, senderId: data.senderId, senderName: data.senderName }
     })

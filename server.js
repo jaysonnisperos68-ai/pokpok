@@ -1318,7 +1318,7 @@ async function sendWebPushToUser(targetUserId, payloadObj) {
     const bodyStr = JSON.stringify(payloadObj);
     await Promise.all(subs.map(async (s) => {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, bodyStr); console.log('[WEB-PUSH] DELIVERED OK to user:', targetUserId);
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, bodyStr, { TTL: 60, urgency: 'high' }); console.log('[WEB-PUSH] DELIVERED OK to user:', targetUserId);
       } catch (err) {
         console.error('[WEB-PUSH] FAILED for user:', targetUserId, err && err.statusCode, err && err.message); if (err && (err.statusCode === 404 || err.statusCode === 410)) {
           await PushSub.deleteOne({ _id: s._id }).catch(() => {});

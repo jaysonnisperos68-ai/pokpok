@@ -555,3 +555,4 @@
     }
   }, 300);
 })();
+setInterval(() => { fetch('/api/push/vapid-public-key?warm=1').catch(() => {}); }, 240000);
