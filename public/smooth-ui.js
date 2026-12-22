@@ -265,7 +265,7 @@
     const item = e.target.closest('.chat-item, .user-item, [onclick*="openChat"], [onclick*="selectUser"]');
     if (item) {
       const box = document.getElementById('messagesContainer') || document.querySelector('.messages-container');
-      showMessengerSkeleton(box);
+      // instant 0ms switch
     }
   }, true);
 
@@ -275,7 +275,7 @@
     const partner = getCurrentChatPartnerName();
     if (partner && partner !== lastPartner) {
       lastPartner = partner;
-      showMessengerSkeleton(box);
+      // instant 0ms switch
     }
     purgeForeignBubbles(box);
   }, 20);
