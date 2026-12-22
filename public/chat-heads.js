@@ -636,3 +636,18 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
     }
   }, 300);
 })();
+
+// v130: Pre-warm hidden ChatHeadService while app is in foreground so background messages pop the bubble instantly on Android 14+
+(function () {
+  function preWarmChatHead() {
+    const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
+    if (plug && !window._pkChatHeadPreWarmed) {
+      window._pkChatHeadPreWarmed = true;
+      plug.showChatHead({ senderId: '', senderName: 'Pokpok', action: 'HIDE_BUBBLE' }).catch(() => {});
+    }
+  }
+  setTimeout(preWarmChatHead, 1200);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) preWarmChatHead();
+  });
+})();
