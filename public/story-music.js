@@ -444,3 +444,45 @@ window.show3DLuxuryStoryEmoji = function (emoji) {
     });
   }
 })();
+
+// v100: 0ms Optimistic Reaction List Update for Both Sender & Post Owner
+(function () {
+  function renderStoryViewersAndReacts(storyObj) {
+    if (!storyObj) return;
+    const namesEl = document.getElementById('storyViewersNames');
+    const countEl = document.getElementById('storyViewersCount');
+    const viewers = Array.isArray(storyObj.viewers) ? storyObj.viewers : [];
+    const reactions = Array.isArray(storyObj.reactions) ? storyObj.reactions : [];
+    if (countEl) {
+      countEl.textContent = `👁️ ${viewers.length} view${viewers.length === 1 ? '' : 's'}`;
+    }
+    if (namesEl) {
+      const seenStr = viewers.length ? 'Seen by: ' + viewers.map((v) => v.userName).join(', ') : '';
+      const reactStr = reactions.length ? 'Reactions: ' + reactions.map((r) => `${r.userName} ${r.emoji}`).join(', ') : '';
+      namesEl.textContent = [seenStr, reactStr].filter(Boolean).join(' • ');
+    }
+  }
+
+  // 1. 0ms instant update on sender's screen when tapping an emoji
+  document.addEventListener('pointerdown', (e) => {
+    const reactBtn = e.target.closest('#viewStoryOverlay button[onclick*="reactToActiveStory"]');
+    if (!reactBtn || typeof activeViewedStory === 'undefined' || !activeViewedStory || typeof currentUser === 'undefined' || !currentUser) return;
+    const em = (reactBtn.textContent || '').trim();
+    if (!em) return;
+    const myId = String(currentUser._id);
+    activeViewedStory.reactions = (activeViewedStory.reactions || []).filter((r) => String(r.userId) !== myId);
+    activeViewedStory.reactions.push({ userId: myId, userName: currentUser.name || 'You', emoji: em });
+    renderStoryViewersAndReacts(activeViewedStory);
+  }, true);
+
+  // 2. Real-time update on owner & all viewers' screens when 'story-reacted' arrives
+  if (typeof socket !== 'undefined' && socket) {
+    socket.on('story-reacted', (payload) => {
+      if (!payload || typeof activeViewedStory === 'undefined' || !activeViewedStory) return;
+      if (String(activeViewedStory._id) === String(payload.storyId) && Array.isArray(payload.reactions)) {
+        activeViewedStory.reactions = payload.reactions;
+        renderStoryViewersAndReacts(activeViewedStory);
+      }
+    });
+  }
+})();
