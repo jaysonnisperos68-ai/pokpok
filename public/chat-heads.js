@@ -7,31 +7,35 @@
     #pokpokChatHeadsDock {
       position: fixed;
       right: 12px;
-      top: 120px;
-      z-index: 9650;
+      top: 135px;
+      z-index: 9850;
       display: flex;
       flex-direction: column;
       gap: 10px;
       pointer-events: none;
     }
     .pk-chat-head {
-      width: 54px;
-      height: 54px;
+      width: 56px;
+      height: 56px;
       border-radius: 50%;
       position: relative;
       pointer-events: auto;
       cursor: grab;
       user-select: none;
       touch-action: none;
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 0 2.5px #0084ff;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55), 0 0 0 2.5px #0084ff;
       background: #1e293b;
       color: #fff;
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 800;
-      font-size: 19px;
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
+      font-size: 20px;
+      animation: pkHeadPopIn 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    @keyframes pkHeadPopIn {
+      0% { transform: scale(0.3); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
     }
     .pk-chat-head:active { cursor: grabbing; transform: scale(1.08); }
     .pk-chat-head img {
@@ -45,8 +49,8 @@
       position: absolute;
       top: -3px;
       right: -3px;
-      min-width: 20px;
-      height: 20px;
+      min-width: 21px;
+      height: 21px;
       padding: 0 5px;
       border-radius: 99px;
       background: #ef4444;
@@ -56,19 +60,19 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
       border: 2px solid #000;
     }
     .pk-chat-head-close {
       position: absolute;
       bottom: -4px;
       left: -4px;
-      width: 19px;
-      height: 19px;
+      width: 20px;
+      height: 20px;
       border-radius: 50%;
-      background: rgba(15, 23, 42, 0.92);
-      color: #e2e8f0;
-      border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(15, 23, 42, 0.95);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.3);
       font-size: 10px;
       font-weight: 900;
       display: flex;
@@ -78,26 +82,26 @@
     }
     .pk-chat-head-tip {
       position: absolute;
-      right: 64px;
+      right: 66px;
       top: 50%;
       transform: translateY(-50%);
-      background: rgba(15, 23, 42, 0.94);
+      background: rgba(15, 23, 42, 0.96);
       color: #fff;
-      padding: 6px 11px;
-      border-radius: 12px;
-      font-size: 12px;
+      padding: 7px 12px;
+      border-radius: 14px;
+      font-size: 12.5px;
       font-weight: 600;
       white-space: nowrap;
-      max-width: 180px;
+      max-width: 210px;
       overflow: hidden;
       text-overflow: ellipsis;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.4);
-      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+      border: 1px solid rgba(255,255,255,0.16);
       pointer-events: none;
-      animation: pkTipFade 3.2s forwards;
+      animation: pkTipFade 4s forwards;
     }
     @keyframes pkTipFade {
-      0%, 75% { opacity: 1; }
+      0%, 80% { opacity: 1; }
       100% { opacity: 0; }
     }
   `;
@@ -109,6 +113,97 @@
 
   const headsMap = new Map();
 
+  // Request Notification permission on first user tap
+  document.addEventListener('pointerdown', () => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx && (!window._pkNotifCtx || window._pkNotifCtx.state === 'closed')) {
+        window._pkNotifCtx = new Ctx();
+      }
+      if (window._pkNotifCtx && window._pkNotifCtx.state === 'suspended') {
+        window._pkNotifCtx.resume().catch(() => {});
+      }
+    } catch (e) {}
+  }, { passive: true });
+
+  // Messenger-style crisp "Pop-Ding" notification chime + vibrate
+  window.playMessengerNotifChime = function () {
+    if (navigator.vibrate) {
+      try { navigator.vibrate([160, 80, 200]); } catch (e) {}
+    }
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!window._pkNotifCtx || window._pkNotifCtx.state === 'closed') {
+        window._pkNotifCtx = new Ctx();
+      }
+      const ctx = window._pkNotifCtx;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+      const notes = [880, 1318.51];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.11);
+        gain.gain.setValueAtTime(0.28, ctx.currentTime + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.11 + 0.24);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + idx * 0.11);
+        osc.stop(ctx.currentTime + idx * 0.11 + 0.25);
+      });
+    } catch (e) {}
+  };
+
+  function showLockscreenSystemNotif(senderId, senderName, preview, avatar) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const title = `💬 ${senderName || 'New Message'}`;
+    const opts = {
+      body: preview || 'Sent you a message',
+      icon: avatar || '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: 'pokpok-msg-' + senderId,
+      renotify: true,
+      silent: false
+    };
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready.then((reg) => {
+          if (reg && reg.showNotification) {
+            reg.showNotification(title, opts).catch(() => new Notification(title, opts));
+          } else {
+            new Notification(title, opts);
+          }
+        }).catch(() => new Notification(title, opts));
+      } else {
+        const n = new Notification(title, opts);
+        n.onclick = () => {
+          window.focus();
+          if (typeof openChat === 'function') openChat(senderId, senderName, avatar || '', '#0084ff', '');
+          n.close();
+        };
+      }
+    } catch (e) {}
+  }
+
+  function isViewingConvoWith(senderId) {
+    if (document.hidden) return false;
+    if (typeof activeChat === 'undefined' || !activeChat) return false;
+    if (String(activeChat.id) !== String(senderId)) return false;
+    const appEl = document.querySelector('.app-container');
+    const sidebarEl = document.querySelector('.chat-sidebar');
+    if (window.innerWidth <= 820) {
+      if (appEl && !appEl.classList.contains('chat-open') && !appEl.classList.contains('mobile-chat-active')) {
+        if (sidebarEl && sidebarEl.getBoundingClientRect().width > 80) return false;
+      }
+    }
+    return true;
+  }
+
   function enableDrag(el) {
     let startX = 0, startY = 0, origLeft = 0, origTop = 0, moved = false;
     el.addEventListener('pointerdown', (e) => {
@@ -119,7 +214,7 @@
       startY = e.clientY;
       origLeft = rect.left;
       origTop = rect.top;
-      el.setPointerCapture(e.pointerId);
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
 
       const onMove = (ev) => {
         const dx = ev.clientX - startX;
@@ -128,20 +223,20 @@
         if (!moved) return;
         el.style.position = 'fixed';
         el.style.right = 'auto';
-        el.style.left = Math.max(6, Math.min(window.innerWidth - 60, origLeft + dx)) + 'px';
-        el.style.top = Math.max(60, Math.min(window.innerHeight - 75, origTop + dy)) + 'px';
+        el.style.left = Math.max(6, Math.min(window.innerWidth - 62, origLeft + dx)) + 'px';
+        el.style.top = Math.max(60, Math.min(window.innerHeight - 80, origTop + dy)) + 'px';
       };
 
       const onUp = (ev) => {
-        el.releasePointerCapture(ev.pointerId);
+        try { el.releasePointerCapture(ev.pointerId); } catch (err) {}
         el.removeEventListener('pointermove', onMove);
         el.removeEventListener('pointerup', onUp);
         if (moved) {
           const rectNow = el.getBoundingClientRect();
           const snapRight = (rectNow.left + rectNow.width / 2) >= window.innerWidth / 2;
-          el.style.left = snapRight ? (window.innerWidth - 66) + 'px' : '12px';
+          el.style.left = snapRight ? (window.innerWidth - 68) + 'px' : '12px';
           el.dataset.justDragged = '1';
-          setTimeout(() => { delete el.dataset.justDragged; }, 120);
+          setTimeout(() => { delete el.dataset.justDragged; }, 140);
         }
       };
 
@@ -215,72 +310,56 @@
       tip.className = 'pk-chat-head-tip';
       tip.textContent = `${item.name}: ${preview}`;
       item.el.appendChild(tip);
-      setTimeout(() => tip.remove(), 3300);
+      setTimeout(() => tip.remove(), 4000);
     }
   };
 
-  // Listen for incoming socket messages and pop up Chat Head if not currently viewing that sender
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#toggleSidebarBtn, .back-btn')) {
+      if (typeof activeChat !== 'undefined' && activeChat && activeChat.id && activeChat.id !== 'global') {
+        window.spawnOrUpdateChatHead({
+          id: activeChat.id,
+          name: activeChat.name,
+          avatar: activeChat.avatar,
+          color: activeChat.color,
+          preview: '',
+          incrementUnread: false
+        });
+      }
+    }
+  }, true);
+
   function bindChatHeadSocket() {
-    if (typeof socket === 'undefined' || !socket || socket._chatHeadsBound) return;
-    socket._chatHeadsBound = true;
+    if (typeof socket === 'undefined' || !socket || socket._chatHeadsBoundV107) return;
+    socket._chatHeadsBoundV107 = true;
     socket.on('new-message', (msg) => {
       if (!msg || typeof currentUser === 'undefined' || !currentUser) return;
       const myId = String(currentUser._id || '');
       const senderId = String(msg.senderId || '');
       const receiverId = String(msg.receiverId || '');
       if (!senderId || senderId === myId) return;
-      // Only pop up for direct messages addressed to me (or active group if not open)
-      const isForMe = receiverId === myId;
-      if (!isForMe) return;
+      if (receiverId !== myId) return;
+      if (isViewingConvoWith(senderId)) return;
 
-      const isCurrentlyOpen = (typeof activeChat !== 'undefined' && activeChat && String(activeChat.id) === senderId);
-      const chatAreaVisible = document.querySelector('.main-chat') && getComputedStyle(document.querySelector('.main-chat')).display !== 'none';
-      if (isCurrentlyOpen && chatAreaVisible) return;
+      const previewText = msg.text || (msg.image ? '📷 Sent a photo' : 'New message');
 
+      // 1. Spawn / Update Floating Chat Head
       window.spawnOrUpdateChatHead({
         id: senderId,
         name: msg.senderName || 'User',
         avatar: msg.senderAvatar || '',
         color: msg.senderColor || '#0084ff',
-        preview: msg.text || (msg.image ? '📷 Sent a photo' : 'New message'),
+        preview: previewText,
         incrementUnread: true
       });
+
+      // 2. Play Messenger "Pop-Ding" Chime + Vibrate
+      window.playMessengerNotifChime();
+
+      // 3. Trigger System / Lockscreen Banner Notification
+      showLockscreenSystemNotif(senderId, msg.senderName || 'User', previewText, msg.senderAvatar || '');
     });
   }
 
-  // Add a quick "Pop Chat Head" button inside Chat Settings modal if present
-  function injectPinChatHeadBtn() {
-    const targets = [
-      document.getElementById('cleanSettingsConvoTools'),
-      document.getElementById('convoToolsSettingsBox')
-    ];
-    targets.forEach((box) => {
-      if (box && !box.querySelector('.pin-chat-head-btn')) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pin-chat-head-btn';
-        btn.style.cssText = 'display:flex; align-items:center; gap:10px; background:rgba(0,132,255,0.16); color:var(--text-main); border:1px solid rgba(0,132,255,0.4); padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:800; cursor:pointer; width:100%;';
-        btn.innerHTML = '<span style="font-size:18px;">💬</span><span>Pop Floating Chat Head</span>';
-        btn.onclick = () => {
-          document.querySelectorAll('.login-overlay').forEach((ov) => { ov.style.display = 'none'; });
-          if (typeof activeChat !== 'undefined' && activeChat) {
-            window.spawnOrUpdateChatHead({
-              id: activeChat.id,
-              name: activeChat.name,
-              avatar: activeChat.avatar,
-              color: activeChat.color,
-              preview: 'Pinned Chat Head',
-              incrementUnread: false
-            });
-          }
-        };
-        box.appendChild(btn);
-      }
-    });
-  }
-
-  setInterval(() => {
-    bindChatHeadSocket();
-    injectPinChatHeadBtn();
-  }, 500);
+  setInterval(bindChatHeadSocket, 400);
 })();
