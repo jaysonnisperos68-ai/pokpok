@@ -1,29 +1,18 @@
 (function () {
-  function injectApkDownloadEverywhere() {
-    const loginCard = document.querySelector('#loginOverlay .login-card, .login-card');
-    if (loginCard && !document.getElementById('apkDirectDownloadLinkBox')) {
-      const box = document.createElement('div');
-      box.id = 'apkDirectDownloadLinkBox';
-      box.style.cssText = 'margin-top:14px; padding-top:12px; border-top:1px solid rgba(128,128,128,0.25); text-align:center;';
-      box.innerHTML = `<a href="/PokpokMessenger.apk" download="PokpokMessenger.apk" style="display:flex; align-items:center; justify-content:center; gap:8px; background:linear-gradient(135deg,#0084ff,#8b5cf6); color:#fff; text-decoration:none; padding:10px 14px; border-radius:12px; font-size:13px; font-weight:800;"><span>📲</span><span>Download Android App (.APK)</span></a>`;
-      loginCard.appendChild(box);
-    }
-
-    const targets = [
-      document.getElementById('cleanSettingsConvoTools'),
-      document.getElementById('convoToolsSettingsBox')
-    ];
-    targets.forEach((box) => {
-      if (box && !box.querySelector('.apk-settings-dl-btn')) {
+  function moveApkToThreeDots() {
+    document.querySelectorAll('#apkDirectDownloadLinkBox, .apk-settings-dl-btn').forEach((el) => el.remove());
+    document.querySelectorAll('.dropdown-menu, #sidebarMenu, [id*="Dropdown"], [class*="dropdown"]').forEach((menu) => {
+      const txt = (menu.textContent || '');
+      if ((txt.includes('Log Out') || txt.includes('Logout') || txt.includes('Settings') || txt.includes('New Group')) && !menu.querySelector('.apk-3dots-dl-item')) {
         const a = document.createElement('a');
         a.href = '/PokpokMessenger.apk';
         a.setAttribute('download', 'PokpokMessenger.apk');
-        a.className = 'apk-settings-dl-btn';
-        a.style.cssText = 'display:flex; align-items:center; gap:10px; background:linear-gradient(135deg,#0084ff,#8b5cf6); color:#fff; text-decoration:none; padding:10px 12px; border-radius:12px; font-size:13.5px; font-weight:800; cursor:pointer; width:100%; box-sizing:border-box;';
-        a.innerHTML = '<span style="font-size:18px;">📲</span><span>Download Android App (.APK)</span>';
-        box.insertBefore(a, box.firstElementChild || null);
+        a.className = 'apk-3dots-dl-item';
+        a.style.cssText = 'display:flex; align-items:center; gap:8px; padding:10px 14px; color:#38bdf8; text-decoration:none; font-size:13.5px; font-weight:800; border-top:1px solid rgba(128,128,128,0.2); cursor:pointer;';
+        a.innerHTML = '<span>📲</span><span>Download App (.APK)</span>';
+        menu.appendChild(a);
       }
     });
   }
-  setInterval(injectApkDownloadEverywhere, 500);
+  setInterval(moveApkToThreeDots, 450);
 })();
