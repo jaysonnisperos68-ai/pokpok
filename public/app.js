@@ -1503,7 +1503,7 @@ function renderMessages(messages) {
   const area = document.getElementById('messagesArea');
   area.innerHTML = '';
   const _v85Room = getRoomId(activeChat.id), _v85Me = String(currentUser?._id || ''), _v85To = String(activeChat?.id || '');
-  messages = (Array.isArray(messages) ? messages : []).filter((m) => m && (isGroupChatId(_v85To) ? String(m.room || m.receiverId || '') === _v85To : (String(m.room || '') === _v85Room || (String(m.senderId || '') === _v85Me && String(m.receiverId || '') === _v85To) || (String(m.senderId || '') === _v85To && String(m.receiverId || '') === _v85Me))));
+  messages = (Array.isArray(messages) ? messages : []).filter((m) => m && (isGroupChatId(_v85To) ? String(m.room || m.receiverId || '') === _v85To : ((String(m.senderId || '') === _v85Me && String(m.receiverId || '') === _v85To) || (String(m.senderId || '') === _v85To && String(m.receiverId || '') === _v85Me))));
 
   if (!isGroupChatId(activeChat.id) && currentRoomRelation.status !== 'accepted') {
     const intro = document.createElement('div');
