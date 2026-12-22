@@ -1382,6 +1382,16 @@ io.on('connection', (socket) => {
   });
 
   socket.on('send-message', async (data) => {
+    if (typeof sendWebPushToUser === 'function' && receiverId && String(receiverId) !== String(senderId) && !isGroupRoom(receiverId)) {
+      sendWebPushToUser(String(receiverId), {
+        title: '💬 ' + (senderName || 'New Message'),
+        body: text ? String(text).slice(0, 120) : (image ? '📷 Sent a photo' : 'Sent you a message'),
+        senderId: String(senderId),
+        senderName: senderName || 'User',
+        avatar: '',
+        image: ''
+      });
+    }
     try {
       const { senderId, senderName, senderAvatar, senderColor, receiverId, text, image, replyTo } = data;
       if (!senderId || (!text && !image)) return;
