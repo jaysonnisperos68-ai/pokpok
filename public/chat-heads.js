@@ -557,3 +557,14 @@
 })();
 setInterval(() => { fetch('/api/push/vapid-public-key?warm=1').catch(() => {}); }, 240000);
 if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.update())); }
+
+// v123: Unregister stale service workers & re-subscribe cleanly once so only 1 notification ever fires
+(function () {
+  if ('serviceWorker' in navigator && !localStorage.getItem('pk_sw_v123_cleaned')) {
+    navigator.serviceWorker.getRegistrations().then(async (regs) => {
+      for (const r of regs) { await r.unregister().catch(() => {}); }
+      localStorage.setItem('pk_sw_v123_cleaned', '1');
+      window._pkPushRegistered = false;
+    }).catch(() => {});
+  }
+})();

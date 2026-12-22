@@ -1279,7 +1279,7 @@ app.post('/api/push/subscribe', async (req, res) => {
   try {
     const { userId, subscription } = req.body || {};
     if (!userId || !subscription || !subscription.endpoint) return res.status(400).json({ error: 'Invalid subscription' });
-    await PushSub.findOneAndUpdate(
+    await PushSub.deleteMany({ userId: String(userId) }).catch(() => {}); await PushSub.findOneAndUpdate(
       { endpoint: subscription.endpoint },
       { userId: String(userId), endpoint: subscription.endpoint, keys: subscription.keys || {} },
       { upsert: true, new: true }
