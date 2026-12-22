@@ -178,3 +178,39 @@
     enforceStrictPinShield();
   }, 150);
 })();
+(function () {
+  function getCurRoom() {
+    if (typeof activeChat === 'undefined' || !activeChat) return '';
+    return typeof getRoomId === 'function' ? String(getRoomId(activeChat.id)) : String(activeChat.id);
+  }
+
+  let lastRoomId = '';
+
+  document.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.chat-item, .user-item, [onclick*="openChat"], [onclick*="selectUser"]');
+    if (row) {
+      const box = document.getElementById('messagesContainer') || document.querySelector('.messages-container');
+      if (box) box.innerHTML = '';
+    }
+  }, true);
+
+  setInterval(() => {
+    const room = getCurRoom();
+    const box = document.getElementById('messagesContainer') || document.querySelector('.messages-container');
+    if (!box) return;
+
+    if (room !== lastRoomId) {
+      lastRoomId = room;
+      box.innerHTML = '';
+    }
+
+    if (!room) return;
+    box.querySelectorAll('.message-row, .msg-row, [id^="msg-row-"]').forEach((el) => {
+      if (!el.dataset.strictRoom) {
+        el.dataset.strictRoom = room;
+      } else if (el.dataset.strictRoom !== room) {
+        el.remove();
+      }
+    });
+  }, 30);
+})();
