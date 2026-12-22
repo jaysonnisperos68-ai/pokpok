@@ -3496,3 +3496,42 @@ socket.on('call-ended', () => {
 function goBackToChats() {
   document.body.classList.remove('mobile-chat-open');
 }
+
+window._hasMoreHistory = {};
+window.loadOlderChatHistory = async function () {
+  if (!activeChat || window._loadingOlderHistory) return;
+  const area = document.getElementById('messagesArea');
+  if (!area) return;
+  const room = getRoomId(activeChat.id);
+  if (window._hasMoreHistory[room] === false) return;
+  const cacheArr = (window._roomCache && window._roomCache[room]) || [];
+  if (!cacheArr.length) return;
+  const oldest = cacheArr[0];
+  if (!oldest || !oldest.createdAt) return;
+  window._loadingOlderHistory = true;
+  try {
+    const prevHeight = area.scrollHeight;
+    const prevTop = area.scrollTop;
+    const res = await fetch(`/api/messages/${room}?before=${encodeURIComponent(oldest.createdAt)}`);
+    const olderMsgs = await res.json();
+    if (room !== getRoomId(activeChat.id)) return;
+    if (Array.isArray(olderMsgs) && olderMsgs.length > 0) {
+      const seenIds = new Set(cacheArr.map((m) => String(m._id || '')));
+      const freshOlder = olderMsgs.filter((m) => !seenIds.has(String(m._id || '')));
+      if (freshOlder.length > 0) {
+        const merged = [...freshOlder, ...cacheArr];
+        renderMessages(merged);
+        area.scrollTop = prevTop + (area.scrollHeight - prevHeight);
+      } else {
+        window._hasMoreHistory[room] = false;
+      }
+    } else {
+      window._hasMoreHistory[room] = false;
+    }
+  } catch (e) {} finally {
+    window._loadingOlderHistory = false;
+  }
+};
+document.getElementById('messagesArea')?.addEventListener('scroll', function () {
+  if (this.scrollTop < 140) window.loadOlderChatHistory();
+}, { passive: true });

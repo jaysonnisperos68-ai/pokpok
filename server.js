@@ -1235,13 +1235,13 @@ app.get('/api/messages/:room', async (req, res) => {
           { toEmail: 'global' },
           { room: { $exists: false } }
         ]
-      }).sort({ createdAt: 1, _id: 1 }).sort({ createdAt: -1, _id: -1 }).limit(80).lean();
+      }).sort({ createdAt: -1, _id: -1 }).limit(100).lean();
 
       return res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
     if (String(roomParam).startsWith('group_')) {
-      const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).sort({ createdAt: -1, _id: -1 }).limit(80).lean();
+      const docs = await Message.find({ room: roomParam }).sort({ createdAt: -1, _id: -1 }).limit(100).lean();
       return res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
@@ -1278,15 +1278,14 @@ app.get('/api/messages/:room', async (req, res) => {
         );
       }
 
-      const docs = await Message.find({ $or: orConditions })
-        .sort({ createdAt: 1, _id: 1 })
-        .sort({ createdAt: -1, _id: -1 }).limit(80)
+      const beforeTs = req.query.before ? new Date(req.query.before) : null; const finalQuery = beforeTs && !isNaN(beforeTs.getTime()) ? { $and: [{ $or: orConditions }, { createdAt: { $lt: beforeTs } }] } : { $or: orConditions }; const docs = await Message.find(finalQuery)
+        .sort({ createdAt: -1, _id: -1 }).limit(100)
         .lean();
 
       return res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
     }
 
-    const docs = await Message.find({ room: roomParam }).sort({ createdAt: 1, _id: 1 }).sort({ createdAt: -1, _id: -1 }).limit(80).lean();
+    const docs = await Message.find({ room: roomParam }).sort({ createdAt: -1, _id: -1 }).limit(100).lean();
     res.json(docs.reverse().map((d) => normalizeMessage(d, emailToIdMap)).filter((m) => m.text || m.image || m.poll || m.gameData || m.splitBill));
   } catch (err) {
     console.error('Load messages error:', err.message);
