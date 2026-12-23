@@ -1,17 +1,9 @@
 {
   "appId": "com.pokpok.messenger",
-  "appName": "Pokpok Messenger",
-  "webDir": "public",
+  "appName": "Pokpok",
+  "webDir": "android-web",
   "server": {
-    "url": "https://pokpok.onrender.com",
-    "cleartext": true,
-    "allowNavigation": [
-      "*"
-    ]
-  },
-  "android": {
-    "allowMixedContent": true,
-    "captureInput": true,
-    "webContentsDebuggingEnabled": true
+    "androidScheme": "https",
+    "cleartext": true
   }
 }
