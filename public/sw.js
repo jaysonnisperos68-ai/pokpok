@@ -24,7 +24,7 @@ self.addEventListener('push', function (event) {
       badge: '/icon-192.png',
       vibrate: isAlarm ? [450, 150, 450, 150, 600] : [220, 90, 220],
       timestamp: Date.now(),
-      tag: 'pokpok-single-notif-' + (data.senderId || 'general'),
+      tag: 'pokpok-cache-v144' + (data.senderId || 'general'),
       renotify: true,
       requireInteraction: isAlarm,
       actions: [
