@@ -290,7 +290,7 @@
   }
 
   function bindWp2Events(modal) {
-    modal.querySelector('#wp2LeaveBtn').onclick = () => {
+    modal.querySelector('#wp2LeaveBtn').onclick = () => { const s = getSock(); if (s && wpRoom) s.emit('wp2-state', { room: wpRoom, action: 'stop-all' }); if (window._wp2ResetStage) window._wp2ResetStage(); 
       closePeerConnection();
       if (window._wp2SourceMovie) { try { window._wp2SourceMovie.pause(); } catch (e) {} window._wp2SourceMovie = null; }
       modal.style.display = 'none';
@@ -720,4 +720,69 @@
       }
     }, true);
   });
+})();
+
+// v159: Instant Auto-Stop on Share End + Zero-Buffer Live Frame Recovery (No Stuck Spinner)
+(function () {
+  function resetStageToIdle(msg) {
+    const vid = document.getElementById('wp2Video');
+    const yt = document.getElementById('wp2YtFrame');
+    const hint = document.getElementById('wp2EmptyHint');
+    const banner = document.getElementById('wp2StatusBanner');
+    const unmuteBtn = document.getElementById('wp2UnmuteTapBtn');
+    if (vid) {
+      try { vid.pause(); } catch (e) {}
+      vid.srcObject = null;
+      vid.removeAttribute('src');
+      vid.load();
+      vid.style.display = 'none';
+    }
+    if (yt) { yt.src = ''; yt.style.display = 'none'; }
+    if (unmuteBtn) unmuteBtn.style.display = 'none';
+    if (hint) hint.style.display = 'block';
+    if (banner) banner.textContent = msg || '🎬 Ready to watch together';
+  }
+
+  window._wp2ResetStage = resetStageToIdle;
+
+  setInterval(() => {
+    const s = window.socket || (typeof socket !== 'undefined' ? socket : null);
+    if (s && !s._wp2StopBoundV159) {
+      s._wp2StopBoundV159 = true;
+      s.on('wp2-state', (data) => {
+        if (data && data.action === 'stop-all') {
+          resetStageToIdle('⏹️ Partner ended the live share.');
+        }
+      });
+    }
+
+    // Monitor active broadcast tracks: if user clicks Chrome "Stop sharing" or closes video, immediately notify partner!
+    if (window._wp2ActivePc && !window._wp2TrackEndHooked) {
+      window._wp2TrackEndHooked = true;
+      window._wp2ActivePc.getSenders().forEach((sender) => {
+        if (sender.track) {
+          sender.track.onended = () => {
+            const sock = window.socket || (typeof socket !== 'undefined' ? socket : null);
+            const myId = (typeof currentUser !== 'undefined' && currentUser) ? String(currentUser._id || currentUser.id || '') : '';
+            const otherId = (typeof activeChat !== 'undefined' && activeChat) ? String(activeChat.userId || activeChat._id || activeChat.id || '') : '';
+            const room = (myId && otherId) ? [myId, otherId].sort().join('_') : 'pokpok_global_watch_room';
+            if (sock) sock.emit('wp2-state', { room, action: 'stop-all' });
+            resetStageToIdle('⏹️ You stopped sharing.');
+          };
+        }
+      });
+    }
+
+    // Keep #wp2Video strictly low-latency (never hang on old buffered frames)
+    const vid = document.getElementById('wp2Video');
+    if (vid && vid.srcObject) {
+      const tracks = vid.srcObject.getTracks ? vid.srcObject.getTracks() : [];
+      const allEnded = tracks.length === 0 || tracks.every((t) => t.readyState === 'ended');
+      if (allEnded) {
+        resetStageToIdle('⏹️ Live stream ended.');
+      } else if (vid.paused && vid.readyState >= 2) {
+        vid.play().catch(() => {});
+      }
+    }
+  }, 400);
 })();
