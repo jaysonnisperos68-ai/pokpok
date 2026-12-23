@@ -1643,3 +1643,25 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+
+// v148: Unified Watch Party V2 Signaling & Sync Relay (Phone <-> Laptop)
+io.on('connection', (socket) => {
+  socket.on('wp2-join', ({ room, userName }) => {
+    if (!room) return;
+    socket.join('wp2_' + room);
+    socket.to('wp2_' + room).emit('wp2-peer-joined', { peerId: socket.id, userName: userName || 'Partner' });
+  });
+  socket.on('wp2-state', (payload) => {
+    if (!payload || !payload.room) return;
+    socket.to('wp2_' + payload.room).emit('wp2-state', payload);
+  });
+  socket.on('wp2-signal', (payload) => {
+    if (!payload || !payload.room) return;
+    socket.to('wp2_' + payload.room).emit('wp2-signal', Object.assign({}, payload, { from: socket.id }));
+  });
+  socket.on('wp2-chat', (payload) => {
+    if (!payload || !payload.room) return;
+    io.to('wp2_' + payload.room).emit('wp2-chat', payload);
+  });
+});
