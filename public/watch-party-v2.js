@@ -705,3 +705,19 @@
     }
   }, 3000);
 })();
+
+// v158: Ensure Backspace, Delete, Arrow keys & Paste ALWAYS work cleanly in Watch Party & Chat text boxes
+(function () {
+  ['keydown', 'keypress', 'keyup', 'input'].forEach((evtName) => {
+    document.addEventListener(evtName, (e) => {
+      const t = e.target;
+      if (!t) return;
+      const isTextBox = (t.tagName === 'INPUT' && !['button', 'submit', 'checkbox', 'radio', 'file', 'range'].includes((t.type || '').toLowerCase())) ||
+                        t.tagName === 'TEXTAREA' || t.isContentEditable;
+      if (isTextBox) {
+        // Stop global page hotkeys from blocking Backspace / Delete or hijacking typing
+        e.stopPropagation();
+      }
+    }, true);
+  });
+})();
