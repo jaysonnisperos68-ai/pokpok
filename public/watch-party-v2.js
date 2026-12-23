@@ -477,3 +477,143 @@
 
   setInterval(injectQualityPill, 350);
 })();
+
+// v153: Built-in 300% Volume Booster & Luxury Cinema DSP Sound Studio (Web Audio API)
+(function () {
+  let audioCtx = null;
+  let gainNode = null;
+  let bassFilter = null;
+  let vocalFilter = null;
+  let airFilter = null;
+  let compressor = null;
+  const hookedElements = new WeakSet();
+
+  function ensureAudioChain() {
+    if (audioCtx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+
+    bassFilter = audioCtx.createBiquadFilter();
+    bassFilter.type = 'lowshelf';
+    bassFilter.frequency.value = 110;
+
+    vocalFilter = audioCtx.createBiquadFilter();
+    vocalFilter.type = 'peaking';
+    vocalFilter.frequency.value = 3200;
+    vocalFilter.Q.value = 1.1;
+
+    airFilter = audioCtx.createBiquadFilter();
+    airFilter.type = 'highshelf';
+    airFilter.frequency.value = 9500;
+
+    compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.value = -20;
+    compressor.knee.value = 18;
+    compressor.ratio.value = 4;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.2;
+
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = 1.4; // Default 140% clear boost
+
+    bassFilter.connect(vocalFilter);
+    vocalFilter.connect(airFilter);
+    airFilter.connect(compressor);
+    compressor.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+
+    applySoundPreset('luxury');
+  }
+
+  function applySoundPreset(mode) {
+    ensureAudioChain();
+    if (!bassFilter || !vocalFilter || !airFilter) return;
+    if (mode === 'luxury') {
+      // Full, warm, crystal-clear luxury cinema sound
+      bassFilter.gain.value = 5.5;
+      vocalFilter.gain.value = 4.5;
+      airFilter.gain.value = 3.5;
+    } else if (mode === 'voice') {
+      // Ultra-clear dialogue & crisp speech
+      bassFilter.gain.value = -2.0;
+      vocalFilter.gain.value = 7.0;
+      airFilter.gain.value = 4.0;
+    } else if (mode === 'theater') {
+      // Deep rich theater bass + sparkle
+      bassFilter.gain.value = 8.5;
+      vocalFilter.gain.value = 3.0;
+      airFilter.gain.value = 4.5;
+    } else {
+      // Flat standard
+      bassFilter.gain.value = 0;
+      vocalFilter.gain.value = 0;
+      airFilter.gain.value = 0;
+    }
+  }
+
+  function attachVideoAudio(vid) {
+    if (!vid || hookedElements.has(vid)) return;
+    try {
+      ensureAudioChain();
+      if (!audioCtx) return;
+      const src = audioCtx.createMediaElementSource(vid);
+      src.connect(bassFilter);
+      hookedElements.add(vid);
+    } catch (e) {}
+  }
+
+  function injectLuxuryAudioBar() {
+    const stage = document.getElementById('wp2Stage');
+    if (!stage || document.getElementById('wp2LuxuryAudioBar')) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'wp2LuxuryAudioBar';
+    bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:7px 12px;background:#0f172a;border-top:1px solid #1e293b;flex-wrap:wrap;';
+    bar.innerHTML = `
+      <span style="font-size:12px;font-weight:700;color:#fbbf24;white-space:nowrap;">🔊 Boost: <b id="wp2VolLabel">140%</b></span>
+      <input id="wp2VolSlider" type="range" min="50" max="300" step="10" value="140" style="flex:1;min-width:95px;accent-color:#fbbf24;cursor:pointer;" />
+      <select id="wp2SoundPreset" style="background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:8px;padding:6px 8px;font-size:12px;font-weight:700;cursor:pointer;outline:none;">
+        <option value="luxury">💎 Luxury Cinema (Clear & Full)</option>
+        <option value="voice">🎙️ Crystal Clear Voice</option>
+        <option value="theater">🔥 Deep Bass Theater</option>
+        <option value="flat">🎧 Standard</option>
+      </select>
+    `;
+    stage.parentElement.insertBefore(bar, stage.nextSibling);
+
+    const slider = bar.querySelector('#wp2VolSlider');
+    const lbl = bar.querySelector('#wp2VolLabel');
+    const preset = bar.querySelector('#wp2SoundPreset');
+
+    slider.oninput = () => {
+      ensureAudioChain();
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      const val = Number(slider.value || 100);
+      lbl.textContent = val + '%';
+      if (gainNode) gainNode.gain.value = val / 100;
+      const vid = document.getElementById('wp2Video');
+      if (vid) attachVideoAudio(vid);
+    };
+
+    preset.onchange = () => {
+      ensureAudioChain();
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      applySoundPreset(preset.value);
+      const vid = document.getElementById('wp2Video');
+      if (vid) attachVideoAudio(vid);
+    };
+  }
+
+  document.addEventListener('pointerdown', () => {
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const vid = document.getElementById('wp2Video');
+    if (vid && !vid.muted) attachVideoAudio(vid);
+  }, { passive: true });
+
+  setInterval(() => {
+    injectLuxuryAudioBar();
+    const vid = document.getElementById('wp2Video');
+    if (vid && !vid.muted && vid.srcObject) attachVideoAudio(vid);
+  }, 400);
+})();
