@@ -14,11 +14,19 @@
     { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
   ];
 
-  function getRoomKey() {
-    const myId = (typeof currentUser !== 'undefined' && currentUser) ? String(currentUser._id || '') : 'me';
-    const otherId = (typeof activeChat !== 'undefined' && activeChat) ? String(activeChat.id || activeChat._id || '') : 'partner';
+    function getRoomKey() {
+    const myId = (typeof currentUser !== 'undefined' && currentUser) ? String(currentUser._id || currentUser.id || '') : '';
+    let otherId = '';
+    if (typeof activeChat !== 'undefined' && activeChat) {
+      otherId = String(activeChat.userId || activeChat._id || activeChat.id || '');
+    }
+    if (!otherId) {
+      const sel = document.querySelector('.chat-item.active, .user-item.active');
+      if (sel) otherId = String(sel.dataset.id || sel.dataset.userId || '');
+    }
     wpPartnerName = (typeof activeChat !== 'undefined' && activeChat) ? (activeChat.name || activeChat.username || 'Partner') : 'Partner';
-    return [myId, otherId].sort().join('_');
+    if (myId && otherId) return [myId, otherId].sort().join('_');
+    return 'pokpok_global_watch_room';
   }
 
   function extractYouTubeId(url) {
@@ -106,8 +114,8 @@
     closePeerConnection();
     wpPc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 8 });
     wpPc.onicecandidate = (e) => {
-      if (e.candidate && typeof socket !== 'undefined' && socket) {
-        socket.emit('wp2-signal', { room: wpRoom, candidate: e.candidate });
+      if (e.candidate && (window.socket || (typeof socket !== 'undefined' ? socket : null))) {
+        (window.socket || socket).emit('wp2-signal', { room: wpRoom, candidate: e.candidate });
       }
     };
     wpPc.ontrack = (e) => {
@@ -148,8 +156,8 @@
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    if (typeof socket !== 'undefined' && socket) {
-      socket.emit('wp2-signal', { room: wpRoom, sdp: pc.localDescription, label });
+    if ((window.socket || (typeof socket !== 'undefined' ? socket : null))) {
+      (window.socket || socket).emit('wp2-signal', { room: wpRoom, sdp: pc.localDescription, label });
     }
   }
 
@@ -248,8 +256,8 @@
       if (banner) banner.textContent = '🎬 Playing Direct Video Link';
     }
 
-    if (emitSync && typeof socket !== 'undefined' && socket && wpRoom) {
-      socket.emit('wp2-state', { room: wpRoom, action: 'load-url', url });
+    if (emitSync && (window.socket || (typeof socket !== 'undefined' ? socket : null)) && wpRoom) {
+      (window.socket || socket).emit('wp2-state', { room: wpRoom, action: 'load-url', url });
     }
   }
 
@@ -261,8 +269,8 @@
       if (action === 'back10') targetVid.currentTime = Math.max(0, (targetVid.currentTime || 0) - 10);
       if (action === 'fwd10') targetVid.currentTime = (targetVid.currentTime || 0) + 10;
     }
-    if (emitSync && typeof socket !== 'undefined' && socket && wpRoom) {
-      socket.emit('wp2-state', { room: wpRoom, action });
+    if (emitSync && (window.socket || (typeof socket !== 'undefined' ? socket : null)) && wpRoom) {
+      (window.socket || socket).emit('wp2-state', { room: wpRoom, action });
     }
   }
 
@@ -301,8 +309,8 @@
       if (!txt || !wpRoom) return;
       inp.value = '';
       const myName = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.name || currentUser.username || 'Me') : 'Me';
-      if (typeof socket !== 'undefined' && socket) {
-        socket.emit('wp2-chat', { room: wpRoom, sender: myName, text: txt });
+      if ((window.socket || (typeof socket !== 'undefined' ? socket : null))) {
+        (window.socket || socket).emit('wp2-chat', { room: wpRoom, sender: myName, text: txt });
       }
     };
     modal.querySelector('#wp2ChatSend').onclick = sendChat;
@@ -310,32 +318,32 @@
     modal.querySelectorAll('.wp2-react').forEach((btn) => {
       btn.onclick = () => {
         const myName = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.name || currentUser.username || 'Me') : 'Me';
-        if (typeof socket !== 'undefined' && socket && wpRoom) {
-          socket.emit('wp2-chat', { room: wpRoom, sender: myName, text: btn.dataset.emoji });
+        if ((window.socket || (typeof socket !== 'undefined' ? socket : null)) && wpRoom) {
+          (window.socket || socket).emit('wp2-chat', { room: wpRoom, sender: myName, text: btn.dataset.emoji });
         }
       };
     });
   }
 
   function bindWp2Socket() {
-    if (typeof socket === 'undefined' || !socket || socket._wp2Bound) return;
-    socket._wp2Bound = true;
+    if (typeof socket === 'undefined' || !socket || (window.socket || socket)._wp2Bound) return;
+    (window.socket || socket)._wp2Bound = true;
 
-    socket.on('wp2-peer-joined', ({ userName }) => {
+    (window.socket || socket).on('wp2-peer-joined', ({ userName }) => {
       addChatBubble('System', `👋 Pumasok sa Watch Party Room si ${userName}.`);
     });
 
-    socket.on('wp2-chat', ({ sender, text }) => {
+    (window.socket || socket).on('wp2-chat', ({ sender, text }) => {
       addChatBubble(sender || 'User', text || '');
     });
 
-    socket.on('wp2-state', (data) => {
+    (window.socket || socket).on('wp2-state', (data) => {
       if (!data || data.room !== wpRoom) return;
       if (data.action === 'load-url') loadMediaUrl(data.url, false);
       else controlPlayback(data.action, false);
     });
 
-    socket.on('wp2-signal', async (data) => {
+    (window.socket || socket).on('wp2-signal', async (data) => {
       if (!data || data.room !== wpRoom) return;
       try {
         if (data.sdp) {
@@ -344,7 +352,7 @@
             await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
             const ans = await pc.createAnswer();
             await pc.setLocalDescription(ans);
-            socket.emit('wp2-signal', { room: wpRoom, sdp: pc.localDescription });
+            (window.socket || socket).emit('wp2-signal', { room: wpRoom, sdp: pc.localDescription });
           } else if (data.sdp.type === 'answer' && wpPc) {
             await wpPc.setRemoteDescription(new RTCSessionDescription(data.sdp));
           }
@@ -364,8 +372,8 @@
     modal.style.display = 'flex';
     const myName = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.name || currentUser.username || 'User') : 'User';
     addChatBubble('System', `👋 Pumasok ka sa Watch Party Room kasama si ${wpPartnerName}.`);
-    if (typeof socket !== 'undefined' && socket) {
-      socket.emit('wp2-join', { room: wpRoom, userName: myName });
+    if ((window.socket || (typeof socket !== 'undefined' ? socket : null))) {
+      (window.socket || socket).emit('wp2-join', { room: wpRoom, userName: myName });
     }
   };
 
