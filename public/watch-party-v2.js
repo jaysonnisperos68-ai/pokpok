@@ -786,3 +786,192 @@
     }
   }, 400);
 })();
+
+// v160: High-Quality 3D Luxury Emoji Bar & Synchronized 3D Floating Screen Reactions
+(function () {
+  if (!document.getElementById('wp2Luxury3dEmojiStyle')) {
+    const st = document.createElement('style');
+    st.id = 'wp2Luxury3dEmojiStyle';
+    st.textContent = `
+      .wp2-3d-emoji-btn {
+        position: relative;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        background: radial-gradient(circle at 30% 25%, rgba(255,255,255,0.28) 0%, rgba(30,41,59,0.92) 48%, rgba(11,15,25,0.98) 100%);
+        box-shadow:
+          0 6px 14px rgba(0, 0, 0, 0.65),
+          inset 0 2px 4px rgba(255, 255, 255, 0.35),
+          inset 0 -3px 6px rgba(251, 191, 36, 0.25);
+        font-size: 20px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+        user-select: none;
+        flex-shrink: 0;
+      }
+      .wp2-3d-emoji-btn::after {
+        content: '';
+        position: absolute;
+        top: 4px;
+        left: 8px;
+        width: 14px;
+        height: 6px;
+        border-radius: 50%;
+        background: linear-gradient(180deg, rgba(255,255,255,0.65), rgba(255,255,255,0));
+        transform: rotate(-18deg);
+        pointer-events: none;
+      }
+      .wp2-3d-emoji-btn:hover {
+        transform: translateY(-3px) scale(1.12);
+        box-shadow:
+          0 10px 20px rgba(251, 191, 36, 0.35),
+          inset 0 2px 5px rgba(255, 255, 255, 0.5),
+          inset 0 -3px 8px rgba(251, 191, 36, 0.45);
+      }
+      .wp2-3d-emoji-btn:active {
+        transform: scale(0.9) rotate(-8deg);
+      }
+      .wp2-3d-emoji-glyph {
+        display: inline-block;
+        filter: drop-shadow(0 3px 4px rgba(0,0,0,0.65)) saturate(1.25) contrast(1.08);
+        transform: translateZ(10px);
+      }
+      @keyframes wp2LuxuryFloat3D {
+        0% {
+          opacity: 0;
+          transform: translate3d(0, 20px, 0) scale(0.4) rotateY(-25deg);
+        }
+        18% {
+          opacity: 1;
+          transform: translate3d(var(--drift-x, 12px), -35px, 30px) scale(1.25) rotateY(15deg);
+        }
+        65% {
+          opacity: 1;
+          transform: translate3d(calc(var(--drift-x, 12px) * -0.8), -145px, 20px) scale(1.08) rotateY(-12deg);
+        }
+        100% {
+          opacity: 0;
+          transform: translate3d(var(--drift-x, 12px), -240px, 0) scale(0.85) rotateY(20deg);
+        }
+      }
+      .wp2-3d-floating-orb {
+        position: absolute;
+        bottom: 18px;
+        z-index: 50;
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        animation: wp2LuxuryFloat3D 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        will-change: transform, opacity;
+      }
+      .wp2-3d-floating-sphere {
+        width: 54px;
+        height: 54px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 30% 25%, rgba(255,255,255,0.42) 0%, rgba(251,191,36,0.22) 45%, rgba(15,23,42,0.78) 100%);
+        border: 1.5px solid rgba(253, 224, 71, 0.7);
+        box-shadow:
+          0 12px 26px rgba(0, 0, 0, 0.65),
+          0 0 22px rgba(251, 191, 36, 0.45),
+          inset 0 3px 6px rgba(255, 255, 255, 0.55);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 30px;
+        filter: drop-shadow(0 4px 6px rgba(0,0,0,0.6)) saturate(1.3);
+      }
+      .wp2-3d-floating-tag {
+        margin-top: 3px;
+        padding: 1px 7px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        color: #fde68a;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.3px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function spawnLuxury3DEmoji(emoji, sender) {
+    const stage = document.getElementById('wp2Stage');
+    if (!stage) return;
+    for (let i = 0; i < 3; i++) {
+      setTimeout(() => {
+        const orb = document.createElement('div');
+        orb.className = 'wp2-3d-floating-orb';
+        const leftPct = 15 + Math.floor(Math.random() * 68);
+        const driftX = (Math.random() > 0.5 ? 1 : -1) * (10 + Math.floor(Math.random() * 24));
+        orb.style.left = leftPct + '%';
+        orb.style.setProperty('--drift-x', driftX + 'px');
+        orb.innerHTML = `
+          <div class="wp2-3d-floating-sphere">${emoji}</div>
+          ${i === 0 && sender ? `<div class="wp2-3d-floating-tag">${sender}</div>` : ''}
+        `;
+        stage.appendChild(orb);
+        setTimeout(() => orb.remove(), 2500);
+      }, i * 140);
+    }
+  }
+
+  function upgradeWatchParty3DEmojis() {
+    const chatInput = document.getElementById('wp2ChatInput');
+    if (!chatInput || !chatInput.parentElement) return;
+    const bar = chatInput.parentElement;
+    if (bar.dataset.wp2LuxuryEmojisDone) return;
+    bar.dataset.wp2LuxuryEmojisDone = '1';
+    bar.style.flexWrap = 'wrap';
+
+    // Remove old flat emoji buttons
+    bar.querySelectorAll('.wp2-react').forEach((b) => b.remove());
+
+    const luxuryEmojis = ['❤️', '🔥', '😍', '😂', '👏', '🥂'];
+    const tray = document.createElement('div');
+    tray.style.cssText = 'display:flex;align-items:center;gap:6px;padding-top:2px;';
+
+    luxuryEmojis.forEach((em) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wp2-3d-emoji-btn';
+      btn.innerHTML = `<span class="wp2-3d-emoji-glyph">${em}</span>`;
+      btn.onclick = () => {
+        const myName = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.name || currentUser.username || 'Me') : 'Me';
+        const myId = (typeof currentUser !== 'undefined' && currentUser) ? String(currentUser._id || currentUser.id || '') : '';
+        const otherId = (typeof activeChat !== 'undefined' && activeChat) ? String(activeChat.userId || activeChat._id || activeChat.id || '') : '';
+        const room = (myId && otherId) ? [myId, otherId].sort().join('_') : 'pokpok_global_watch_room';
+        spawnLuxury3DEmoji(em, myName);
+        const s = window.socket || (typeof socket !== 'undefined' ? socket : null);
+        if (s) {
+          s.emit('wp2-chat', { room, sender: myName, text: em, is3dReaction: true });
+        }
+      };
+      tray.appendChild(btn);
+    });
+
+    bar.appendChild(tray);
+  }
+
+  setInterval(() => {
+    upgradeWatchParty3DEmojis();
+    const s = window.socket || (typeof socket !== 'undefined' ? socket : null);
+    if (s && !s._wp2Emoji3dBound) {
+      s._wp2Emoji3dBound = true;
+      s.on('wp2-chat', (data) => {
+        if (!data) return;
+        const myName = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.name || currentUser.username || 'Me') : 'Me';
+        const isSingleEmoji = /^[\p{Emoji}\uFE0F\u200D]{1,4}$/u.test(String(data.text || '').trim());
+        if ((data.is3dReaction || isSingleEmoji) && data.sender !== myName) {
+          spawnLuxury3DEmoji(String(data.text).trim(), data.sender || 'Partner');
+        }
+      });
+    }
+  }, 300);
+})();
