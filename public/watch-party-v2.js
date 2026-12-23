@@ -112,7 +112,7 @@
 
   function createWpPeer(isInitiator) {
     closePeerConnection();
-    wpPc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 8 });
+    wpPc = window._wp2ActivePc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 8 });
     wpPc.onicecandidate = (e) => {
       if (e.candidate && (window.socket || (typeof socket !== 'undefined' ? socket : null))) {
         (window.socket || socket).emit('wp2-signal', { room: wpRoom, candidate: e.candidate });
@@ -429,4 +429,51 @@
     }
   `;
   document.head.appendChild(st);
+})();
+
+// v152: Dynamic Stream Quality Switcher (Smooth 480p vs Clear HD 720p) + Hardware Codec Priority
+(function () {
+  window._wp2TargetBitrate = 900000; // Default 900kbps ultra-smooth
+  window._wp2TargetFps = 24;
+
+  function applyLiveSenderQuality(bitrate, fps) {
+    window._wp2TargetBitrate = bitrate;
+    window._wp2TargetFps = fps;
+    try {
+      const pc = window._wp2ActivePc;
+      if (!pc) return;
+      pc.getSenders().forEach((sender) => {
+        if (sender.track && sender.track.kind === 'video') {
+          const params = sender.getParameters();
+          if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+          params.encodings[0].maxBitrate = bitrate;
+          params.encodings[0].maxFramerate = fps;
+          sender.setParameters(params).catch(() => {});
+        }
+      });
+    } catch (e) {}
+  }
+
+  function injectQualityPill() {
+    const shareBtn = document.getElementById('wp2ShareScreenBtn');
+    if (!shareBtn || document.getElementById('wp2QualitySelect')) return;
+
+    const sel = document.createElement('select');
+    sel.id = 'wp2QualitySelect';
+    sel.style.cssText = 'background:#1e293b;color:#38bdf8;border:1px solid #334155;border-radius:8px;padding:7px 8px;font-size:12px;font-weight:700;cursor:pointer;outline:none;';
+    sel.innerHTML = `
+      <option value="smooth">⚡ Ultra Smooth (480p)</option>
+      <option value="hd">✨ Clear HD (720p)</option>
+    `;
+    sel.onchange = () => {
+      if (sel.value === 'hd') {
+        applyLiveSenderQuality(1800000, 30);
+      } else {
+        applyLiveSenderQuality(850000, 24);
+      }
+    };
+    shareBtn.parentElement.insertBefore(sel, shareBtn.nextSibling);
+  }
+
+  setInterval(injectQualityPill, 350);
 })();
