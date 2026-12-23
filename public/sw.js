@@ -24,7 +24,7 @@ self.addEventListener('push', function (event) {
       badge: '/icon-192.png',
       vibrate: isAlarm ? [450, 150, 450, 150, 600] : [220, 90, 220],
       timestamp: Date.now(),
-      tag: 'pokpok-cache-v153' + (data.senderId || 'general'),
+      tag: 'pokpok-cache-v154' + (data.senderId || 'general'),
       renotify: true,
       requireInteraction: isAlarm,
       actions: [
@@ -53,7 +53,7 @@ self.addEventListener('notificationclick', function (event) {
   );
 });
 
-// v153: Network-First for HTML & JS so Phone PWA / Chrome always gets latest updates immediately
+// v154: Network-First for HTML & JS so Phone PWA / Chrome always gets latest updates immediately
 self.addEventListener('install', (event) => { self.skipWaiting(); });
 self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', (event) => {
@@ -65,7 +65,7 @@ self.addEventListener('fetch', (event) => {
       fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
-          caches.open('pokpok-live-v153').then((c) => c.put(req, copy)).catch(() => {});
+          caches.open('pokpok-live-v154').then((c) => c.put(req, copy)).catch(() => {});
           return res;
         })
         .catch(() => caches.match(req))
