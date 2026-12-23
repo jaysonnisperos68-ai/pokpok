@@ -1645,21 +1645,77 @@ server.listen(PORT, () => {
 });
 
 
-// v148: Unified Watch Party V2 Signaling & Sync Relay (Phone <-> Laptop)
+
+// v157: Unified Watch Party V2 Late-Joiner Exact State & Timestamp Memory
+const wp2RoomStates = new Map();
+
 io.on('connection', (socket) => {
   socket.on('wp2-join', ({ room, userName }) => {
     if (!room) return;
     socket.join('wp2_' + room);
     socket.to('wp2_' + room).emit('wp2-peer-joined', { peerId: socket.id, userName: userName || 'Partner' });
+
+    const saved = wp2RoomStates.get(room);
+    if (saved) {
+      if (saved.url) {
+        let estimatedTime = Number(saved.currentTime || 0);
+        if (saved.isPlaying && saved.updatedAt) {
+          estimatedTime += (Date.now() - saved.updatedAt) / 1000;
+        }
+        socket.emit('wp2-state', {
+          room,
+          action: 'late-join-sync',
+          url: saved.url,
+          currentTime: estimatedTime,
+          isPlaying: saved.isPlaying !== false
+        });
+      }
+      if (saved.hasLiveStream) {
+        socket.to('wp2_' + room).emit('wp2-request-offer', { requesterId: socket.id });
+      }
+    }
   });
+
   socket.on('wp2-state', (payload) => {
     if (!payload || !payload.room) return;
+    const prev = wp2RoomStates.get(payload.room) || {};
+    if (payload.action === 'load-url' && payload.url) {
+      wp2RoomStates.set(payload.room, {
+        url: payload.url,
+        hasLiveStream: false,
+        currentTime: Number(payload.currentTime || 0),
+        isPlaying: true,
+        updatedAt: Date.now()
+      });
+    } else if (payload.action === 'time-heartbeat') {
+      if (prev.url) {
+        prev.currentTime = Number(payload.currentTime || 0);
+        prev.isPlaying = payload.isPlaying !== false;
+        prev.updatedAt = Date.now();
+        wp2RoomStates.set(payload.room, prev);
+      }
+      return; // Heartbeat is stored for late joiners without spamming active viewer
+    } else if (payload.action === 'play' || payload.action === 'pause' || payload.action === 'back10' || payload.action === 'fwd10') {
+      if (prev.url) {
+        if (typeof payload.currentTime === 'number') prev.currentTime = payload.currentTime;
+        if (payload.action === 'play') prev.isPlaying = true;
+        if (payload.action === 'pause') prev.isPlaying = false;
+        prev.updatedAt = Date.now();
+        wp2RoomStates.set(payload.room, prev);
+      }
+    } else if (payload.action === 'live-stream-started') {
+      wp2RoomStates.set(payload.room, { url: null, hasLiveStream: true, updatedAt: Date.now() });
+    } else if (payload.action === 'stop-all') {
+      wp2RoomStates.delete(payload.room);
+    }
     socket.to('wp2_' + payload.room).emit('wp2-state', payload);
   });
+
   socket.on('wp2-signal', (payload) => {
     if (!payload || !payload.room) return;
     socket.to('wp2_' + payload.room).emit('wp2-signal', Object.assign({}, payload, { from: socket.id }));
   });
+
   socket.on('wp2-chat', (payload) => {
     if (!payload || !payload.room) return;
     io.to('wp2_' + payload.room).emit('wp2-chat', payload);

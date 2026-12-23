@@ -640,3 +640,68 @@
     if (vid && (vid.srcObject || vid.src)) hookLiveVideoAudio(vid);
   }, 300);
 })();
+
+// v157: Late-Joiner Exact Timestamp Seek & 3s Playback Heartbeat Sync
+(function () {
+  function applyLateJoinSync(data) {
+    if (!data || !data.url) return;
+    const url = String(data.url).trim();
+    const startSec = Math.max(0, Math.floor(Number(data.currentTime || 0)));
+    const ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([a-zA-Z0-9_-]{11})/);
+    const yt = document.getElementById('wp2YtFrame');
+    const vid = document.getElementById('wp2Video');
+    const hint = document.getElementById('wp2EmptyHint');
+    const banner = document.getElementById('wp2StatusBanner');
+    if (hint) hint.style.display = 'none';
+
+    if (ytMatch) {
+      if (vid) { vid.style.display = 'none'; vid.pause(); vid.srcObject = null; }
+      if (yt) {
+        yt.style.display = 'block';
+        const auto = data.isPlaying ? 1 : 0;
+        yt.src = `https://youtube.com{ytMatch[1]}?autoplay=${auto}&start=${startSec}&enablejsapi=1&playsinline=1`;
+      }
+      if (banner) banner.textContent = `🎬 Synced with partner at ${startSec}s`;
+    } else if (vid) {
+      if (yt) { yt.style.display = 'none'; yt.src = ''; }
+      vid.style.display = 'block';
+      vid.srcObject = null;
+      vid.src = url;
+      vid.muted = false;
+      vid.onloadedmetadata = () => {
+        try { vid.currentTime = startSec; } catch (e) {}
+        if (data.isPlaying) vid.play().catch(() => {});
+      };
+      if (banner) banner.textContent = `🎬 Synced movie with partner at ${startSec}s`;
+    }
+  }
+
+  setInterval(() => {
+    const s = window.socket || (typeof socket !== 'undefined' ? socket : null);
+    const modal = document.getElementById('wp2UnifiedModal');
+    if (!s || !modal || modal.style.display === 'none') return;
+
+    if (!s._wp2LateJoinBound) {
+      s._wp2LateJoinBound = true;
+      s.on('wp2-state', (data) => {
+        if (data && data.action === 'late-join-sync') {
+          applyLateJoinSync(data);
+        }
+      });
+    }
+
+    // Broadcast current <video> timestamp every 3s so late joiners catch up to the exact second
+    const vid = document.getElementById('wp2Video');
+    if (vid && vid.style.display !== 'none' && vid.src && !vid.srcObject && !vid.paused) {
+      const myId = (typeof currentUser !== 'undefined' && currentUser) ? String(currentUser._id || currentUser.id || '') : '';
+      const otherId = (typeof activeChat !== 'undefined' && activeChat) ? String(activeChat.userId || activeChat._id || activeChat.id || '') : '';
+      const room = (myId && otherId) ? [myId, otherId].sort().join('_') : 'pokpok_global_watch_room';
+      s.emit('wp2-state', {
+        room,
+        action: 'time-heartbeat',
+        currentTime: vid.currentTime || 0,
+        isPlaying: !vid.paused
+      });
+    }
+  }, 3000);
+})();
