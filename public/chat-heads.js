@@ -569,42 +569,14 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
   }
 })();
 
-// v127: Native Android System Overlay Chat Head Bridge (Capacitor ChatHeadPlugin)
+// v136: Safe side-by-side Android Studio ChatHeadPlugin hook (keeps 100% of v126 Web Push, sound, and notifications intact)
 (function () {
-  function getNativeChatHead() {
+  function getNativePlug() {
     return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
   }
 
-  document.addEventListener('pointerdown', () => {
-    const plug = getNativeChatHead();
-    if (plug && !window._pkOverlayPermChecked) {
-      window._pkOverlayPermChecked = true;
-      plug.checkAndRequestPermission().catch(() => {});
-    }
-  }, { passive: true });
-
-  document.addEventListener('visibilitychange', () => {
-    const plug = getNativeChatHead();
-    if (!plug) return;
-    if (!document.hidden) {
-      plug.hideChatHead().catch(() => {});
-    }
-  });
-
-  const origSpawn = window.spawnOrUpdateChatHead;
-  window.spawnOrUpdateChatHead = function (opts) {
-    if (typeof origSpawn === 'function') origSpawn(opts);
-    const plug = getNativeChatHead();
-    if (plug && opts && opts.incrementUnread) {
-      plug.showChatHead({ senderId: String(opts.id || ''), senderName: String(opts.name || 'User') }).catch(() => {});
-    }
-  };
-})();
-
-// v128: Direct native ChatHeadPlugin trigger on incoming socket message + Test button helper
-(function () {
   window.testNativeChatHeadOverlay = async function () {
-    const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
+    const plug = getNativePlug();
     if (!plug) {
       alert('ℹ️ Buksan ito sa installed Android APK para sa system-wide floating Chat Head.');
       return;
@@ -614,84 +586,13 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
       alert('⚠️ I-ON muna ang "Appear on top" para sa Pokpok Messenger, tapos pindutin ulit ito!');
       return;
     }
-    await plug.showChatHead({ senderId: 'test', senderName: 'Devine' });
+    await plug.showChatHead({ senderId: 'test', senderName: 'Devine', messageText: 'Floating Chat Head Active', action: 'SHOW_BUBBLE' });
   };
 
-  setInterval(() => {
-    if (typeof socket !== 'undefined' && socket && !socket._v128NativeHeadBound) {
-      socket._v128NativeHeadBound = true;
-      const fireNative = (data) => {
-        if (!data || typeof currentUser === 'undefined' || !currentUser) return;
-        const myId = String(currentUser._id || '');
-        const sId = String(data.senderId || '');
-        const rId = String(data.receiverId || '');
-        if (!sId || sId === myId || rId !== myId) return;
-        const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
-        if (plug) {
-          plug.showChatHead({ senderId: sId, senderName: String(data.senderName || 'User') }).catch(() => {});
-        }
-      };
-      socket.on('incoming-chat-push', fireNative);
-      socket.on('new-message', fireNative);
-    }
-  }, 300);
-})();
-
-// v130: Pre-warm hidden ChatHeadService while app is in foreground so background messages pop the bubble instantly on Android 14+
-(function () {
-  function preWarmChatHead() {
-    const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
-    if (plug && !window._pkChatHeadPreWarmed) {
-      window._pkChatHeadPreWarmed = true;
-      plug.showChatHead({ senderId: '', senderName: 'Pokpok', action: 'HIDE_BUBBLE' }).catch(() => {});
-    }
-  }
-  setTimeout(preWarmChatHead, 1200);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) preWarmChatHead();
-  });
-})();
-// purgeOldHtmlBubble
-
-// v132: Completely remove old in-app HTML chat head elements so ONLY the native Android ChatHeadService exists
-(function () {
-  window.spawnOrUpdateChatHead = function (opts) {
-    const plug = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
-    if (plug && opts && opts.incrementUnread) {
-      plug.showChatHead({
-        senderId: String(opts.id || ''),
-        senderName: String(opts.name || 'User'),
-        messageText: String(opts.preview || 'Sent you a message')
-      }).catch(() => {});
-    }
-  };
-  setInterval(() => {
-    document.querySelectorAll('#pokpokChatHeadDock, #pokpokFloatingChatHeads, .pokpok-chat-head-bubble').forEach((el) => el.remove());
-  }, 300);
-})();
-
-// v133: Master Native Android ChatHeadPlugin Bridge (System Overlay + WakeLock Lockscreen Sound & Notification)
-(function () {
-  function getNativePlug() {
-    return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ChatHeadPlugin;
-  }
-
-  function triggerAndroidChatHead(senderId, senderName, messageText) {
-    const plug = getNativePlug();
-    if (!plug) return;
-    plug.showChatHead({
-      senderId: String(senderId || ''),
-      senderName: String(senderName || 'User'),
-      messageText: String(messageText || 'Sent you a message'),
-      action: 'SHOW_BUBBLE'
-    }).catch(() => {});
-  }
-
-  // Request 'Appear on top' permission once on first tap & pre-warm hidden service
   document.addEventListener('pointerdown', () => {
     const plug = getNativePlug();
-    if (plug && !window._pkOverlayPermV133) {
-      window._pkOverlayPermV133 = true;
+    if (plug && !window._pkOverlayPermV136) {
+      window._pkOverlayPermV136 = true;
       plug.checkAndRequestPermission().then((res) => {
         if (res && res.granted) {
           plug.showChatHead({ senderId: '', senderName: 'Pokpok', action: 'HIDE_BUBBLE' }).catch(() => {});
@@ -700,48 +601,25 @@ if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().t
     }
   }, { passive: true });
 
-  // Hide floating bubble when user opens Pokpok app, pre-warm service
   document.addEventListener('visibilitychange', () => {
     const plug = getNativePlug();
-    if (!plug) return;
-    if (!document.hidden) {
+    if (plug && !document.hidden) {
       plug.hideChatHead().catch(() => {});
     }
   });
 
-  // Override spawnOrUpdateChatHead so ONLY native Android ChatHead fires (no HTML bubble)
+  // Wrap (do NOT replace!) spawnOrUpdateChatHead so both v126 Web Push/Sound AND Android Studio ChatHead run together
+  const prevSpawn = window.spawnOrUpdateChatHead;
   window.spawnOrUpdateChatHead = function (opts) {
-    if (opts && opts.incrementUnread) {
-      triggerAndroidChatHead(opts.id, opts.name, opts.preview);
+    if (typeof prevSpawn === 'function') prevSpawn.apply(this, arguments);
+    const plug = getNativePlug();
+    if (plug && opts && opts.incrementUnread) {
+      plug.showChatHead({
+        senderId: String(opts.id || ''),
+        senderName: String(opts.name || 'User'),
+        messageText: String(opts.preview || 'Sent you a message'),
+        action: 'SHOW_BUBBLE'
+      }).catch(() => {});
     }
   };
-
-  // Bind directly to socket events so background/lockscreen messages always trigger native Android ChatHead + sound + notif
-  let lastNativeMsgKey = '';
-  setInterval(() => {
-    if (typeof socket !== 'undefined' && socket && !socket._v133NativeMasterBound) {
-      socket._v133NativeMasterBound = true;
-      const onIncoming = (data) => {
-        if (!data || typeof currentUser === 'undefined' || !currentUser) return;
-        const myId = String(currentUser._id || '');
-        const sId = String(data.senderId || '');
-        const rId = String(data.receiverId || '');
-        if (!sId || sId === myId || rId !== myId) return;
-
-        const key = String(data.msgId || data._id || (sId + ':' + (data.text || '') + ':' + Math.floor(Date.now() / 2500)));
-        if (key === lastNativeMsgKey) return;
-        lastNativeMsgKey = key;
-
-        const isActivelyViewingSender = (!document.hidden && document.hasFocus && document.hasFocus() &&
-          typeof activeChat !== 'undefined' && activeChat && String(activeChat.id) === sId);
-
-        if (!isActivelyViewingSender) {
-          const preview = data.text || (data.image ? '📷 Sent a photo' : 'Sent you a message');
-          triggerAndroidChatHead(sId, data.senderName || 'User', preview);
-        }
-      };
-      socket.on('incoming-chat-push', onIncoming);
-      socket.on('new-message', onIncoming);
-    }
-  }, 250);
 })();
