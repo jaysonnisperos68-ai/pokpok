@@ -152,7 +152,7 @@
     if (banner) banner.textContent = `📡 Streaming live: ${label}`;
 
     const pc = createWpPeer(true);
-    wpLocalStream = stream;
+    wpLocalStream = stream; window._wp2LastStream = stream; window._wp2LastLabel = label; window._wp2BroadcastFn = broadcastMediaStream;
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -390,4 +390,28 @@
   }, true);
 
   setInterval(bindWp2Socket, 400);
+})();
+
+// v150: Desktop Split-Screen Layout + Hide Legacy V1 Watch Party + Auto-Reoffer on Partner Join
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+    #watchPartyModal, #watchPartyOverlay, [id*="watchTogether" i] { display: none !important; }
+    @media (min-width: 900px) {
+      #wp2UnifiedModal {
+        display: grid !important;
+        grid-template-columns: 1.65fr 1fr;
+        grid-template-rows: auto auto auto 1fr auto;
+      }
+      #wp2UnifiedModal > div:nth-child(1) { grid-column: 1 / -1; }
+      #wp2UnifiedModal > div:nth-child(2) { grid-column: 1 / 2; }
+      #wp2UnifiedModal > div:nth-child(3) { grid-column: 1 / 2; }
+      #wp2UnifiedModal > #wp2Stage { grid-column: 1 / 2; height: 100% !important; min-height: 420px !important; }
+      #wp2UnifiedModal > div:nth-child(5) { grid-column: 1 / 2; }
+      #wp2UnifiedModal > div:nth-child(6) { grid-column: 2 / 3; grid-row: 2 / 3; border-left: 1px solid #1f2937; }
+      #wp2UnifiedModal > #wp2ChatList { grid-column: 2 / 3; grid-row: 3 / 5; border-left: 1px solid #1f2937; }
+      #wp2UnifiedModal > div:nth-child(8) { grid-column: 2 / 3; grid-row: 5 / 6; border-left: 1px solid #1f2937; }
+    }
+  `;
+  document.head.appendChild(st);
 })();
