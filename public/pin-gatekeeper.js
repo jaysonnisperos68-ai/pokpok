@@ -277,3 +277,35 @@
     document.querySelectorAll('input').forEach(attachCustomNumpad);
   }, 150);
 })();
+
+// v141: Ensure custom PIN numpad + dot screen NEVER attaches to AI Effect Prompt or Chat Theme inputs
+(function () {
+  function cleanAiPromptNumpad() {
+    document.querySelectorAll('input, textarea').forEach((el) => {
+      const ph = (el.placeholder || '') + ' ' + (el.id || '') + ' ' + (el.name || '');
+      const isAiOrChatInput = /firework|sakura|prompt|effect|search|message|name|email/i.test(ph) && !/pin/i.test(ph);
+      if (isAiOrChatInput) {
+        el.style.display = '';
+        el.style.opacity = '1';
+        el.style.position = '';
+        el.style.pointerEvents = 'auto';
+        const parent = el.parentElement;
+        if (parent) {
+          parent.querySelectorAll('[id*="numpad"], [class*="numpad"], [id*="pinPad"], [class*="pin-pad"], [id*="dot"], [class*="dot-display"]').forEach((pad) => {
+            if (!pad.closest('#pinGateModal, #pinLockModal, [data-pin-modal="true"]')) {
+              pad.remove();
+            }
+          });
+          // Remove any injected sibling wrapper containing 1-9 keypad buttons next to AI Effect Prompt
+          Array.from(parent.children).forEach((child) => {
+            if (child !== el && child.tagName !== 'BUTTON' && /1\s*2\s*3/.test((child.innerText || '').replace(/\s+/g, ' '))) {
+              child.remove();
+            }
+          });
+        }
+      }
+    });
+  }
+  setInterval(cleanAiPromptNumpad, 200);
+  document.addEventListener('DOMContentLoaded', cleanAiPromptNumpad);
+})();
