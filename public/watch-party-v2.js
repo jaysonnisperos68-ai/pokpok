@@ -153,7 +153,19 @@
 
     const pc = createWpPeer(true);
     wpLocalStream = stream; window._wp2LastStream = stream; window._wp2LastLabel = label; window._wp2BroadcastFn = broadcastMediaStream;
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    stream.getTracks().forEach((track) => {
+      if (track.kind === 'video') { try { track.contentHint = 'motion'; } catch (e) {} }
+      const sender = pc.addTrack(track, stream);
+      if (track.kind === 'video' && sender && sender.getParameters && sender.setParameters) {
+        try {
+          const params = sender.getParameters();
+          if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+          params.encodings[0].maxBitrate = 1200000;
+          params.encodings[0].maxFramerate = 24;
+          sender.setParameters(params).catch(() => {});
+        } catch (e) {}
+      }
+    });
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     if ((window.socket || (typeof socket !== 'undefined' ? socket : null))) {
@@ -176,7 +188,7 @@
     let stream = null;
     if (typeof srcVid.captureStream === 'function') {
       try {
-        const s = srcVid.captureStream(30);
+        const s = srcVid.captureStream(24);
         if (s && s.getVideoTracks().length > 0) stream = s;
       } catch (e) {}
     }
@@ -185,14 +197,17 @@
       const ctx = canvas.getContext('2d');
       const loop = () => {
         if (srcVid.videoWidth && srcVid.videoHeight) {
-          if (canvas.width !== srcVid.videoWidth) canvas.width = srcVid.videoWidth;
-          if (canvas.height !== srcVid.videoHeight) canvas.height = srcVid.videoHeight;
+          const scale = Math.min(1, 854 / Math.max(srcVid.videoWidth, srcVid.videoHeight));
+          const tw = Math.round(srcVid.videoWidth * scale);
+          const th = Math.round(srcVid.videoHeight * scale);
+          if (canvas.width !== tw) canvas.width = tw;
+          if (canvas.height !== th) canvas.height = th;
           try { ctx.drawImage(srcVid, 0, 0, canvas.width, canvas.height); } catch (e) {}
         }
         if (!srcVid.ended && wpRoom) requestAnimationFrame(loop);
       };
       requestAnimationFrame(loop);
-      stream = canvas.captureStream(30);
+      stream = canvas.captureStream(24);
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (AC) {
@@ -214,7 +229,7 @@
   async function startScreenOrMovieShare() {
     if (navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
       try {
-        const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 24, max: 30 } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
         window._wp2SourceMovie = null;
         await broadcastMediaStream(screenStream, 'Screen Share');
         return;
